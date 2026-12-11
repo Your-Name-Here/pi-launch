@@ -23,10 +23,7 @@ import type {
   LauncherConfig,
   LauncherOptions,
   PackageManagerType,
-  PathMetadata,
-  Profile,
   ResolvedResource,
-  ResolvedPaths,
   RestartRequest,
   SettingsManagerConstructor,
 } from "./types.js";
