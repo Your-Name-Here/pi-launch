@@ -10,6 +10,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import type { SpawnOptions } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, readdirSync } from "node:fs";
@@ -279,12 +280,19 @@ function generateDisplayName(ext: ResolvedResource): string {
 /**
  * Load launcher configuration from config file.
  */
+function getUserConfigPath(): string {
+  const configRoot = process.env.APPDATA || join(homedir(), ".config");
+  return join(configRoot, "pi-launch", "config.json");
+}
+
 function loadConfig(): LauncherConfig {
-  const configPath = resolve(__dirname, "..", "config.json");
+  const localConfigPath = resolve(__dirname, "..", "config.json");
+  const userConfigPath = getUserConfigPath();
   const defaultConfigPath = resolve(__dirname, "..", "config.default.json");
 
-  // Try user config first, then default
-  for (const path of [configPath, defaultConfigPath]) {
+  // Keep a repository-local config for development/backward compatibility;
+  // otherwise use the per-user config so protection is global across repos.
+  for (const path of [localConfigPath, userConfigPath, defaultConfigPath]) {
     if (existsSync(path)) {
       try {
         const content = readFileSync(path, "utf8");
@@ -307,7 +315,9 @@ function loadConfig(): LauncherConfig {
  * Save launcher configuration to config file.
  */
 function saveConfig(config: LauncherConfig): void {
-  const configPath = resolve(__dirname, "..", "config.json");
+  const localConfigPath = resolve(__dirname, "..", "config.json");
+  const configPath = existsSync(localConfigPath) ? localConfigPath : getUserConfigPath();
+  mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify(config, null, 2));
 }
 

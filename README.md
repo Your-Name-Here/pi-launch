@@ -94,7 +94,7 @@ The identifier matching supports exact match and prefix match.
 
 ## Configuration
 
-Create a `config.json` in the project directory (or it will use `config.default.json`):
+Configuration is global by default: on Windows use `%APPDATA%\pi-launch\config.json`; on Linux/macOS use `~/.config/pi-launch/config.json`. A repository-local `config.json` overrides the global file for development. If neither exists, `config.default.json` is used:
 
 ```json
 {
@@ -103,7 +103,7 @@ Create a `config.json` in the project directory (or it will use `config.default.
   "profiles": {
     "work": {
       "name": "work",
-      "extensions: ["C:\\Users\\Cody\\.pi\\agent\\extensions\\plan-mode\\index.ts"]
+      "extensions": ["C:\\Users\\Cody\\.pi\\agent\\extensions\\plan-mode\\index.ts"]
     }
   }
 }
@@ -128,7 +128,7 @@ The launcher gracefully shuts down and relaunches Pi with the new extension set,
 
 ## Profiles
 
-Profiles are named, reusable extension selections stored in `config.json`:
+Profiles are named, reusable extension selections stored in the same global `config.json`: 
 
 - **Create**: `pi-launch --create-profile <name>` opens the interactive selector; selected extensions are saved (protected extensions are excluded from the profile since they're added automatically at launch)
 - **List**: `pi-launch --profiles` shows all profiles with their extensions
