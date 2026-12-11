@@ -10,113 +10,29 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import type { SpawnOptions } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, readdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import chalk from "chalk";
 import { checkbox, confirm } from "@inquirer/prompts";
+import { loadConfig, saveConfig } from "./config.js";
+import { showHelp, showVersion } from "./help.js";
+import type {
+  DiscoveredExtension,
+  LauncherConfig,
+  LauncherOptions,
+  PackageManagerType,
+  PathMetadata,
+  Profile,
+  ResolvedResource,
+  ResolvedPaths,
+  RestartRequest,
+  SettingsManagerConstructor,
+} from "./types.js";
 
 const require = createRequire(import.meta.url);
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-// Types for Pi's SDK interfaces
-interface SettingsManagerType {
-  getExtensionPaths(): string[];
-  getPackages(): string[];
-}
-
-interface SettingsManagerConstructor {
-  new (...args: unknown[]): SettingsManagerType;
-  create(cwd: string, agentDir?: string): SettingsManagerType;
-}
-
-interface PackageManagerType {
-  resolve(): Promise<ResolvedPaths>;
-  resolveExtensionSources(sources: string[]): Promise<ResolvedPaths>;
-}
-
-interface ResolvedResource {
-  path: string;
-  enabled: boolean;
-  metadata: PathMetadata;
-}
-
-interface PathMetadata {
-  source: string;
-  scope: string;
-  origin: "package" | "top-level";
-  baseDir?: string;
-  packageRoot?: string;
-  changelogPath?: string;
-}
-
-interface ResolvedPaths {
-  extensions: ResolvedResource[];
-  skills: ResolvedResource[];
-  prompts: ResolvedResource[];
-  themes: ResolvedResource[];
-  installFailures?: PackageInstallFailure[];
-}
-
-interface PackageInstallFailure {
-  source: string;
-  scope: string;
-  message: string;
-}
-
-interface DiscoveredExtension {
-  identifier: string;
-  displayName: string;
-  source: string;
-  scope: string;
-  path: string;
-  enabled: boolean;
-  origin: "package" | "top-level";
-  baseDir?: string;
-  packageRoot?: string;
-}
-
-interface LauncherOptions {
-  list: boolean;
-  extensions: string[];
-  help: boolean;
-  version: boolean;
-  select: boolean;
-  minimal: boolean;
-  profile: string | undefined;
-  profiles: boolean;
-  "create-profile": string | undefined;
-  "edit-profile": string | undefined;
-  "delete-profile": string | undefined;
-  protect: string | undefined;
-  unprotect: string | undefined;
-  passthrough: string[];
-}
-
-interface Profile {
-  name: string;
-  extensions: string[]; // extension paths
-}
-
-interface LauncherConfig {
-  protectedExtensions: string[];
-  theme: string;
-  profiles: Record<string, Profile>;
-}
-
-// IPC communication types
-interface RestartRequest {
-  type: "restart";
-  extensions: string[];
-  profileName?: string;
-  sessionId: string;
-  sessionFile: string;
-  sessionDir: string;
-  cwd: string;
-  passthroughArgs: string[];
-}
 
 /**
  * Resolve the Pi installation path using the same mechanism as the pi launcher.
@@ -278,50 +194,6 @@ function generateDisplayName(ext: ResolvedResource): string {
 }
 
 /**
- * Load launcher configuration from config file.
- */
-function getUserConfigPath(): string {
-  const configRoot = process.env.APPDATA || join(homedir(), ".config");
-  return join(configRoot, "pi-launch", "config.json");
-}
-
-function loadConfig(): LauncherConfig {
-  const localConfigPath = resolve(__dirname, "..", "config.json");
-  const userConfigPath = getUserConfigPath();
-  const defaultConfigPath = resolve(__dirname, "..", "config.default.json");
-
-  // Keep a repository-local config for development/backward compatibility;
-  // otherwise use the per-user config so protection is global across repos.
-  for (const path of [localConfigPath, userConfigPath, defaultConfigPath]) {
-    if (existsSync(path)) {
-      try {
-        const content = readFileSync(path, "utf8");
-        const config = JSON.parse(content);
-        return {
-          protectedExtensions: Array.isArray(config.protectedExtensions) ? config.protectedExtensions : [],
-          theme: typeof config.theme === "string" ? config.theme : "default",
-          profiles: config.profiles && typeof config.profiles === "object" ? config.profiles : {},
-        };
-      } catch {
-        // Ignore parse errors, use defaults
-      }
-    }
-  }
-
-  return { protectedExtensions: [], theme: "default", profiles: {} };
-}
-
-/**
- * Save launcher configuration to config file.
- */
-function saveConfig(config: LauncherConfig): void {
-  const localConfigPath = resolve(__dirname, "..", "config.json");
-  const configPath = existsSync(localConfigPath) ? localConfigPath : getUserConfigPath();
-  mkdirSync(dirname(configPath), { recursive: true });
-  writeFileSync(configPath, JSON.stringify(config, null, 2));
-}
-
-/**
  * Parse command-line arguments.
  */
 function parseCliArgs(argv: string[]): LauncherOptions {
@@ -371,72 +243,6 @@ function parseCliArgs(argv: string[]): LauncherOptions {
     unprotect: typeof values.unprotect === "string" ? values.unprotect : undefined,
     passthrough: positionals as string[],
   };
-}
-
-/**
- * Show help message.
- */
-function showHelp(): void {
-  const heading = (text: string) => chalk.bold.cyan(text);
-  const option = (text: string) => chalk.green(text);
-  const value = (text: string) => chalk.yellow(text);
-  const command = (text: string) => chalk.cyan(text);
-  const comment = (text: string) => chalk.gray(text);
-
-  console.log(`
-${chalk.bold.magenta("pi-launch")} ${chalk.gray("—")} ${chalk.white("Launch Pi with an explicit extension selection")}
-
-${heading("Usage")}
-  ${command("pi-launch")} ${option("[options]")} ${chalk.gray("[--]")} ${value("[pi-args...]")}
-
-${heading("Options")}
-  ${option("-l, --list")}                  List discovered extensions and their sources
-  ${option("-e, --extension")} ${value("<id>")}        Select an extension to load ${comment("(repeatable)")}
-  ${option("-s, --select")}                Open interactive extension selection menu
-  ${option("-m, --minimal")}               Launch with only protected extensions
-      ${option("--profile")} ${value("<name>")}        Launch using a saved profile
-      ${option("--profiles")}              List available profiles
-      ${option("--create-profile")} ${value("<name>")} Create a new profile using interactive selector
-      ${option("--edit-profile")} ${value("<name>")}   Edit an existing profile
-      ${option("--delete-profile")} ${value("<name>")} Delete a profile after confirmation
-      ${option("--protect")} ${value("[id]")}          Protect an extension ${comment("(selector when omitted)")}
-      ${option("--unprotect")} ${value("[id]")}        Remove protection ${comment("(selector when omitted)")}
-  ${option("-h, --help")}                  Show this help
-  ${option("-v, --version")}               Show version
-
-${heading("Behavior")}
-  ${option("--extension")} launches Pi with ${option("--no-extensions")} and only the explicitly
-  selected extensions. Protected extensions are always included.
-
-  ${option("--profile")} loads a saved profile. ${option("--select")} opens the interactive selector.
-  With no explicit selection or profile, the selector opens automatically.
-
-  ${option("--minimal")} loads only protected extensions. Remaining arguments are
-  forwarded to Pi, including ${option("--continue")}, ${option("--resume")}, and ${option("--session")}.
-
-  Inside a launcher-managed Pi session, use ${chalk.bold.magenta("/extensions")} to change
-  active extensions and resume the same conversation after a controlled restart.
-
-${heading("Examples")}
-  ${command("pi-launch --list")}                           ${comment("# Show available extensions")}
-  ${command("pi-launch -e plan-mode -e todo")}             ${comment("# Explicit extension selection")}
-  ${command("pi-launch -e npm:pi-subagents --continue")}   ${comment("# Resume with pi-subagents")}
-  ${command("pi-launch --select")}                         ${comment("# Interactive selection")}
-  ${command("pi-launch --minimal")}                        ${comment("# Protected extensions only")}
-  ${command("pi-launch --profile my-profile")}             ${comment("# Launch a saved profile")}
-  ${command("pi-launch --create-profile work")}            ${comment("# Create a profile")}
-  ${command('pi-launch "analyze this code"')}              ${comment("# Select extensions, then run")}
-
-${heading("Environment")}
-  ${option("PI_LAUNCH_DEBUG")}=${value("1")}    Enable debug output
-`);
-}
-
-/**
- * Show version.
- */
-function showVersion(): void {
-  console.log("pi-launch 0.4.0");
 }
 
 /**
