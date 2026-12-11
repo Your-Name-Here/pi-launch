@@ -9,6 +9,7 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import type { SpawnOptions } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, readdirSync } from "node:fs";
@@ -946,7 +947,7 @@ async function main(): Promise<void> {
   }
 
   // Create a unique IPC directory for this launcher session
-  const ipcDir = join(require("node:os").tmpdir(), `pi-launch-ipc-${process.pid}-${Date.now()}`);
+  const ipcDir = join(tmpdir(), `pi-launch-ipc-${process.pid}-${Date.now()}`);
   
   try {
     const exitCode = await launchPiManaged(
