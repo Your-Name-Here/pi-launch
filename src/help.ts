@@ -8,15 +8,15 @@ export function showHelp(): void {
   const comment = (text: string) => chalk.gray(text);
 
   console.log(`
-${chalk.bold.magenta("pi-launch")} ${chalk.gray("—")} ${chalk.white("Launch Pi with an explicit extension selection")}
+${chalk.bold.magenta("pi-launch")} ${chalk.gray("—")} ${chalk.white("Launch Pi with selected extensions, skills, and prompt templates")}
 
 ${heading("Usage")}
   ${command("pi-launch")} ${option("[options]")} ${chalk.gray("[--]")} ${value("[pi-args...]")}
 
 ${heading("Options")}
-  ${option("-l, --list")}                  List discovered extensions and their sources
+  ${option("-l, --list")}                  List discovered extensions, skills, and prompt templates
   ${option("-e, --extension")} ${value("<id>")}        Select an extension to load ${comment("(repeatable)")}
-  ${option("-s, --select")}                Open interactive resource selection menu
+  ${option("-s, --select")}                Select extensions, skills, and prompt templates
   ${option("-m, --minimal")}               Launch with only protected extensions
       ${option("--profile")} ${value("<name>")}        Launch using a saved profile
       ${option("--profiles")}              List available profiles
@@ -32,9 +32,13 @@ ${heading("Behavior")}
   ${option("--extension")} launches Pi with ${option("--no-extensions")} and only the explicitly
   selected extensions. Protected extensions are always included.
 
-  ${option("--profile")} loads a saved profile. ${option("--select")} opens the interactive selector.
+  ${option("--profile")} loads a saved profile. ${option("--select")} opens the resource selectors.
   With no explicit selection or profile, the selector opens automatically for extensions,
   skills, and prompt templates.
+
+  Resource selections are independent. Selecting no skills or prompt templates explicitly
+  disables discovery for that resource type. Legacy profiles without resource fields retain
+  Pi's normal discovery.
 
   ${option("--minimal")} loads only protected extensions. Remaining arguments are
   forwarded to Pi, including ${option("--continue")}, ${option("--resume")}, and ${option("--session")}.
@@ -43,14 +47,14 @@ ${heading("Behavior")}
   active extensions and resume the same conversation after a controlled restart.
 
 ${heading("Examples")}
-  ${command("pi-launch --list")}                           ${comment("# Show available extensions")}
+  ${command("pi-launch --list")}                           ${comment("# Show all discovered resources")}
   ${command("pi-launch -e plan-mode -e todo")}             ${comment("# Explicit extension selection")}
   ${command("pi-launch -e npm:pi-subagents --continue")}   ${comment("# Resume with pi-subagents")}
-  ${command("pi-launch --select")}                         ${comment("# Interactive selection")}
+  ${command("pi-launch --select")}                         ${comment("# Select extensions, skills, and prompts")}
   ${command("pi-launch --minimal")}                        ${comment("# Protected extensions only")}
-  ${command("pi-launch --profile my-profile")}             ${comment("# Launch a saved profile")}
-  ${command("pi-launch --create-profile work")}            ${comment("# Create a profile")}
-  ${command('pi-launch "analyze this code"')}              ${comment("# Select extensions, then run")}
+  ${command("pi-launch --profile my-profile")}             ${comment("# Launch a saved resource profile")}
+  ${command("pi-launch --create-profile work")}            ${comment("# Save resource selections")}
+  ${command('pi-launch "analyze this code"')}              ${comment("# Select resources, then run")}
 
 ${heading("Environment")}
   ${option("PI_LAUNCH_DEBUG")}=${value("1")}    Enable debug output

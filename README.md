@@ -39,6 +39,9 @@ pi-launch --list
 # Launch Pi with only specific extensions
 pi-launch -e plan-mode -e todo
 
+# Select extensions, skills, and prompt templates interactively
+pi-launch --select
+
 # Launch with npm package extension
 pi-launch -e npm:pi-subagents
 
@@ -71,7 +74,7 @@ pi-launch --profile work --continue         # Resume session with profile
 | Option | Short | Description |
 |--------|-------|-------------|
 | `--list` | `-l` | List discovered extensions, skills, and prompt templates |
-| `--extension <id>` | `-e` | Select an extension to load (repeatable) |
+| `--extension <id>` | `-e` | Select an extension to load (repeatable); skills and prompts are selected interactively or through profiles |
 | `--select` | `-s` | Open interactive resource selection menus |
 | `--minimal` | `-m` | Launch with only protected extensions |
 | `--profile <name>` | | Launch using a saved profile (no short option - conflicts with Pi's `-p`) |
@@ -133,7 +136,7 @@ The launcher gracefully shuts down and relaunches Pi with the new extension set,
 Profiles are named, reusable resource selections stored in the same global `config.json`:
 
 - **Create**: `pi-launch --create-profile <name>` opens independent selectors; selected extensions, skills, and prompts are saved (protected extensions are excluded from the profile since they're added automatically at launch)
-- **List**: `pi-launch --profiles` shows all profiles with their extensions
+- **List**: `pi-launch --profiles` shows all profiles with their extensions and resource-selection counts
 - **Launch**: `pi-launch --profile <name>` launches Pi with the profile's extensions plus protected extensions and applies explicit skill/prompt filters when present
 - **Edit**: `pi-launch --edit-profile <name>` opens independent selectors for the profile's resources
 - **Delete**: `pi-launch --delete-profile <name>` prompts for confirmation then deletes the profile
@@ -156,7 +159,8 @@ Run `pi-launch --select` (or just `pi-launch` with no explicit selection/profile
 ## How It Works
 
 1. **Discovery**: Uses Pi's `SettingsManager` and `DefaultPackageManager` to discover all configured extensions, skills, and prompt templates
-2. **Validation**: Validates all protected extensions exist in the discovered list (fail closed)
+2. **Validation**: Validates all protected extensions and profile resources exist in the discovered lists (fail closed)
+3. **Filtering**: For explicitly selected skills or prompts, passes Pi `--no-skills` / `--skill` or `--no-prompt-templates` / `--prompt-template` flags
 3. **Resolution**: Maps user-provided identifiers to actual extension file paths
 4. **Launch**: When extensions are explicitly selected:
    - Adds `--no-extensions` to disable automatic discovery
