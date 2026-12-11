@@ -56,6 +56,7 @@ function parseCliArgs(argv: string[]): LauncherOptions {
       "delete-profile": { type: "string" },
       protect: { type: "string" },
       unprotect: { type: "string" },
+      "session-id": { type: "string" },
       "no-extensions": { type: "boolean" }, // Not used by launcher, passed through
     },
     allowPositionals: true,
@@ -76,6 +77,7 @@ function parseCliArgs(argv: string[]): LauncherOptions {
     "delete-profile": typeof values["delete-profile"] === "string" ? values["delete-profile"] : undefined,
     protect: typeof values.protect === "string" ? values.protect : undefined,
     unprotect: typeof values.unprotect === "string" ? values.unprotect : undefined,
+    sessionId: typeof values["session-id"] === "string" ? values["session-id"] : undefined,
     passthrough: positionals as string[],
   };
 }
@@ -447,8 +449,8 @@ async function runInteractiveSelection(
 /**
  * Build Pi arguments from selected extension paths.
  */
-function buildPiArgs(extensionPaths: string[], passthrough: string[]): string[] {
-  const piArgs = ["--no-extensions"];
+function buildPiArgs(extensionPaths: string[], passthrough: string[], nativeArgs: string[] = []): string[] {
+  const piArgs = ["--no-extensions", ...nativeArgs];
   for (const extPath of extensionPaths) {
     piArgs.push("-e", extPath);
   }
@@ -571,13 +573,14 @@ async function launchPiManaged(
   initialSelectedPaths: string[],
   initialPassthrough: string[],
   initialProfileName?: string,
+  initialNativeArgs: string[] = [],
 ): Promise<number> {
   // Set up the companion extension path
   const companionExtPath = resolve(__dirname, "..", "extensions", "pi-launch-companion", "index.ts");
   
   // Build Pi arguments with the companion extension always included
   const allExtensionPaths = [...new Set([...initialSelectedPaths, companionExtPath])];
-  const piArgs = buildPiArgs(allExtensionPaths, initialPassthrough);
+  const piArgs = buildPiArgs(allExtensionPaths, initialPassthrough, initialNativeArgs);
   
   // Set up IPC directory
   setupIpcDirectory(ipcDir, config, discovered, initialSelectedPaths, initialPassthrough);
@@ -610,7 +613,7 @@ async function launchPiManaged(
   const launchPiChild = (extensions: string[], passthrough: string[], sessionFile?: string, isRestartChild = false): Promise<number> => {
     const childExtensions = [...new Set([...extensions, companionExtPath])];
     return new Promise((resolve, reject) => {
-      const childArgs = buildPiArgs(childExtensions, passthrough);
+      const childArgs = buildPiArgs(childExtensions, passthrough, isRestartChild ? [] : initialNativeArgs);
       if (sessionFile) {
         // Add --session before the option terminator so Pi parses it as a CLI
         // option rather than as prompt text.
@@ -932,7 +935,7 @@ async function main(): Promise<void> {
     // No explicit extensions, no interactive mode, no minimal - normal passthrough
     // For backwards compatibility, but with companion extension this shouldn't happen
     // unless user explicitly bypasses it
-    const piArgs = buildPiArgs([], options.passthrough);
+    const piArgs = buildPiArgs([], options.passthrough, options.sessionId ? ["--session-id", options.sessionId] : []);
     const result = spawn(process.execPath, [cliPath, ...piArgs], {
       stdio: "inherit",
       env: { ...process.env },
@@ -959,6 +962,7 @@ async function main(): Promise<void> {
       selectedPaths,
       options.passthrough,
       options.profile,
+      options.sessionId ? ["--session-id", options.sessionId] : [],
     );
     printRelaunchCommand(process.argv.slice(2), ipcDir);
     process.exit(exitCode);

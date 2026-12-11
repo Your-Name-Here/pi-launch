@@ -68,6 +68,7 @@ export interface LauncherOptions {
   "delete-profile": string | undefined;
   protect: string | undefined;
   unprotect: string | undefined;
+  sessionId: string | undefined;
   passthrough: string[];
 }
 
