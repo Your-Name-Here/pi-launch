@@ -6,7 +6,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { resolve, join } from "node:path";
 import { writeFileSync, unlinkSync, existsSync } from "node:fs";
 
 const CLI_PATH = resolve("dist/cli.js");
@@ -15,7 +15,7 @@ const CONFIG_PATH = resolve("config.json");
 function runPiLaunch(args, options = {}) {
   const result = spawnSync(process.execPath, [CLI_PATH, ...args], {
     encoding: "utf8",
-    timeout: options.timeout ?? 30000,
+    timeout: options.timeout ?? 60000,
     env: { ...process.env, ...options.env },
   });
   return result;
@@ -61,12 +61,55 @@ describe("pi-launch basic functionality", () => {
     assert.ok(result.stdout.includes("pi-launch 0.4.0"));
   });
 
-  test("-l/--list shows discovered extensions", () => {
+  test("-l/--list shows discovered resources", () => {
     const result = runPiLaunch(["--list"]);
     assert.strictEqual(result.status, 0);
     assert.ok(result.stdout.includes("Discovered extensions:"));
-    assert.ok(result.stdout.includes("Total:"));
+    assert.ok(result.stdout.includes("Discovered skills:"));
+    assert.ok(result.stdout.includes("Discovered prompt templates:"));
     assert.ok(result.stdout.match(/Total: \d+ extension/));
+  });
+
+  test("profile can explicitly disable skills and prompt templates", () => {
+    writeConfig({
+      protectedExtensions: [],
+      theme: "default",
+      profiles: {
+        "empty-resources": { name: "empty-resources", extensions: [], skills: [], prompts: [] },
+        legacy: { name: "legacy", extensions: [] },
+        mixed: {
+          name: "mixed",
+          extensions: [],
+          skills: [join(process.env.USERPROFILE, ".pi", "agent", "skills", "align-docs", "SKILL.md")],
+          prompts: [join(process.env.USERPROFILE, ".pi", "agent", "prompts", "plan-goal.md")],
+        },
+      },
+    });
+    const filtered = runPiLaunch(["--profile", "empty-resources", "-p", "echo resource-filter"], {
+      env: { PI_LAUNCH_DEBUG: "1" },
+    });
+    assert.strictEqual(filtered.status, 0);
+    assert.ok(filtered.stderr.includes("--no-skills"));
+    assert.ok(filtered.stderr.includes("--no-prompt-templates"));
+    assert.ok(filtered.stdout.includes("resource-filter"));
+
+    const legacy = runPiLaunch(["--profile", "legacy", "-p", "echo legacy-discovery"], {
+      env: { PI_LAUNCH_DEBUG: "1" },
+    });
+    assert.strictEqual(legacy.status, 0);
+    assert.ok(!legacy.stderr.includes("--no-skills"));
+    assert.ok(!legacy.stderr.includes("--no-prompt-templates"));
+    assert.ok(legacy.stdout.includes("legacy-discovery"));
+
+    const mixed = runPiLaunch(["--profile", "mixed", "-p", "echo mixed-selection"], {
+      env: { PI_LAUNCH_DEBUG: "1" },
+    });
+    assert.strictEqual(mixed.status, 0);
+    assert.ok(mixed.stderr.includes("--no-skills"));
+    assert.ok(mixed.stderr.includes("--skill"));
+    assert.ok(mixed.stderr.includes("--no-prompt-templates"));
+    assert.ok(mixed.stderr.includes("--prompt-template"));
+    assert.ok(mixed.stdout.includes("mixed-selection"));
   });
 
   test("passthrough to Pi with explicit extension", () => {

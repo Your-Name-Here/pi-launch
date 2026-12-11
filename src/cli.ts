@@ -18,12 +18,15 @@ import chalk from "chalk";
 import { checkbox, confirm } from "@inquirer/prompts";
 import { loadConfig, saveConfig } from "./config.js";
 import { showHelp, showVersion } from "./help.js";
-import { discoverExtensions, resolvePiInstallation } from "./discovery.js";
+import { discoverResources, resolvePiInstallation } from "./discovery.js";
 import type {
   DiscoveredExtension,
+  DiscoveredResource,
+  DiscoveredResources,
   LauncherConfig,
   LauncherOptions,
   RestartRequest,
+  ResourceSelection,
 } from "./types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -252,6 +255,8 @@ function listProfiles(config: LauncherConfig, discovered: DiscoveredExtension[])
         console.log(chalk.red("    [MISSING]") + chalk.gray("  →  ") + chalk.dim(extPath));
       }
     }
+    if (profile.skills !== undefined) console.log(`    ${chalk.magenta("skills")} (${profile.skills.length})`);
+    if (profile.prompts !== undefined) console.log(`    ${chalk.magenta("prompts")} (${profile.prompts.length})`);
     console.log();
   }
 }
@@ -263,6 +268,7 @@ async function createProfile(
   name: string,
   config: LauncherConfig,
   discovered: DiscoveredExtension[],
+  resources: DiscoveredResources,
 ): Promise<void> {
   if (config.profiles[name]) {
     console.error(chalk.red(`Profile "${name}" already exists.`));
@@ -270,9 +276,10 @@ async function createProfile(
   }
 
   console.log(chalk.bold(`\nCreating profile "${name}"`));
-  console.log(chalk.gray("Select extensions for this profile (protected extensions will be added automatically)\n"));
+  console.log(chalk.gray("Select extensions, skills, and prompt templates for this profile (protected extensions will be added automatically)\n"));
 
-  const selectedPaths = await runInteractiveSelection(discovered, config);
+  const selected = await runInteractiveResourceSelection(resources, config);
+  const selectedPaths = selected.extensions;
   
   // Filter out protected extensions from the profile (they're added automatically at launch)
   const protectedPaths = config.protectedExtensions
@@ -284,10 +291,12 @@ async function createProfile(
   config.profiles[name] = {
     name,
     extensions: profileExtensions,
+    skills: selected.skills,
+    prompts: selected.prompts,
   };
   
   saveConfig(config);
-  console.log(chalk.green(`\nProfile "${name}" created with ${profileExtensions.length} extension(s).`));
+  console.log(chalk.green(`\nProfile "${name}" created with ${profileExtensions.length} extension(s), ${selected.skills.length} skill(s), and ${selected.prompts.length} prompt template(s).`));
   console.log(chalk.gray("Protected extensions will be included automatically at launch."));
 }
 
@@ -298,6 +307,7 @@ async function editProfile(
   name: string,
   config: LauncherConfig,
   discovered: DiscoveredExtension[],
+  resources: DiscoveredResources,
 ): Promise<void> {
   const profile = config.profiles[name];
   if (!profile) {
@@ -317,7 +327,8 @@ async function editProfile(
   }
   console.log();
 
-  const selectedPaths = await runInteractiveSelection(discovered, config);
+  const selected = await runInteractiveResourceSelection(resources, config);
+  const selectedPaths = selected.extensions;
   
   // Filter out protected extensions from the profile
   const protectedPaths = config.protectedExtensions
@@ -327,6 +338,8 @@ async function editProfile(
   const profileExtensions = selectedPaths.filter((p) => !protectedPaths.includes(p));
   
   profile.extensions = profileExtensions;
+  profile.skills = selected.skills;
+  profile.prompts = selected.prompts;
   saveConfig(config);
   console.log(chalk.green(`\nProfile "${name}" updated with ${profileExtensions.length} extension(s).`));
 }
@@ -391,6 +404,29 @@ function getProfileExtensions(
   return [...new Set([...profile.extensions, ...protectedPaths])];
 }
 
+function getProfileResources(
+  profileName: string,
+  config: LauncherConfig,
+  resources: DiscoveredResources,
+): ResourceSelection {
+  const profile = config.profiles[profileName];
+  if (!profile) return {};
+  const validate = (paths: string[] | undefined, available: DiscoveredResource[], label: string) => {
+    if (paths === undefined) return undefined;
+    const known = new Set(available.map((resource) => resource.path));
+    const missing = paths.filter((path) => !known.has(path));
+    if (missing.length > 0) {
+      console.error(chalk.red(`Profile "${profileName}" has invalid ${label}: ${missing.join(", ")}`));
+      process.exit(1);
+    }
+    return paths;
+  };
+  return {
+    skills: validate(profile.skills, resources.skills, "skills"),
+    prompts: validate(profile.prompts, resources.prompts, "prompt templates"),
+  };
+}
+
 /**
  * Run interactive extension selection.
  */
@@ -446,13 +482,52 @@ async function runInteractiveSelection(
   }
 }
 
+async function selectResourcePaths(label: string, resources: DiscoveredResource[]): Promise<string[]> {
+  if (resources.length === 0) return [];
+  return checkbox({
+    message: `Select ${label} to load:`,
+    choices: resources
+      .slice()
+      .sort((a, b) => a.identifier.localeCompare(b.identifier))
+      .map((resource) => ({
+        name: `${resource.identifier} ${chalk.gray(`[${resource.source}]`)}`,
+        value: resource.path,
+        checked: true,
+      })),
+    pageSize: 20,
+  });
+}
+
+async function runInteractiveResourceSelection(
+  resources: DiscoveredResources,
+  config: LauncherConfig,
+): Promise<{ extensions: string[] } & Required<ResourceSelection>> {
+  const extensions = await runInteractiveSelection(resources.extensions, config);
+  console.log(chalk.bold("\nSkill Selection"));
+  const skills = await selectResourcePaths("skills", resources.skills);
+  console.log(chalk.bold("\nPrompt Template Selection"));
+  const prompts = await selectResourcePaths("prompt templates", resources.prompts);
+  return { extensions, skills, prompts };
+}
+
 /**
- * Build Pi arguments from selected extension paths.
+ * Build Pi arguments from selected resources.
  */
-function buildPiArgs(extensionPaths: string[], passthrough: string[], nativeArgs: string[] = []): string[] {
+function buildPiArgs(
+  extensionPaths: string[],
+  passthrough: string[],
+  nativeArgs: string[] = [],
+  resources: ResourceSelection = {},
+): string[] {
   const piArgs = ["--no-extensions", ...nativeArgs];
-  for (const extPath of extensionPaths) {
-    piArgs.push("-e", extPath);
+  for (const extPath of extensionPaths) piArgs.push("-e", extPath);
+  if (resources.skills) {
+    piArgs.push("--no-skills");
+    for (const path of resources.skills) piArgs.push("--skill", path);
+  }
+  if (resources.prompts) {
+    piArgs.push("--no-prompt-templates");
+    for (const path of resources.prompts) piArgs.push("--prompt-template", path);
   }
   piArgs.push("--", ...passthrough);
   return piArgs;
@@ -574,13 +649,14 @@ async function launchPiManaged(
   initialPassthrough: string[],
   initialProfileName?: string,
   initialNativeArgs: string[] = [],
+  initialResources: ResourceSelection = {},
 ): Promise<number> {
   // Set up the companion extension path
   const companionExtPath = resolve(__dirname, "..", "extensions", "pi-launch-companion", "index.ts");
   
   // Build Pi arguments with the companion extension always included
   const allExtensionPaths = [...new Set([...initialSelectedPaths, companionExtPath])];
-  const piArgs = buildPiArgs(allExtensionPaths, initialPassthrough, initialNativeArgs);
+  const piArgs = buildPiArgs(allExtensionPaths, initialPassthrough, initialNativeArgs, initialResources);
   
   // Set up IPC directory
   setupIpcDirectory(ipcDir, config, discovered, initialSelectedPaths, initialPassthrough);
@@ -613,7 +689,7 @@ async function launchPiManaged(
   const launchPiChild = (extensions: string[], passthrough: string[], sessionFile?: string, isRestartChild = false): Promise<number> => {
     const childExtensions = [...new Set([...extensions, companionExtPath])];
     return new Promise((resolve, reject) => {
-      const childArgs = buildPiArgs(childExtensions, passthrough, isRestartChild ? [] : initialNativeArgs);
+      const childArgs = buildPiArgs(childExtensions, passthrough, isRestartChild ? [] : initialNativeArgs, initialResources);
       if (sessionFile) {
         // Add --session before the option terminator so Pi parses it as a CLI
         // option rather than as prompt text.
@@ -810,8 +886,9 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
-  // Discover extensions using Pi's native mechanisms
-  const discovered = await discoverExtensions(cwd, agentDir);
+  // Discover all resource types using Pi's native mechanisms
+  const discoveredResources = await discoverResources(cwd, agentDir);
+  const discovered = discoveredResources.extensions;
 
   // Protection management commands do not launch Pi. Handle these before
   // fail-closed validation so --unprotect can repair a stale configuration.
@@ -850,12 +927,12 @@ async function main(): Promise<void> {
   }
 
   if (options["create-profile"]) {
-    await createProfile(options["create-profile"]!, config, discovered);
+    await createProfile(options["create-profile"]!, config, discovered, discoveredResources);
     process.exit(0);
   }
 
   if (options["edit-profile"]) {
-    await editProfile(options["edit-profile"]!, config, discovered);
+    await editProfile(options["edit-profile"]!, config, discovered, discoveredResources);
     process.exit(0);
   }
 
@@ -891,6 +968,12 @@ async function main(): Promise<void> {
       }
     }
     console.log(chalk.green("Total:") + " " + chalk.bold(discovered.length.toString()) + " " + chalk.gray("extension(s)"));
+    for (const [label, resources] of [["skills", discoveredResources.skills], ["prompt templates", discoveredResources.prompts]] as const) {
+      console.log(`\n${chalk.bold(`Discovered ${label}:`)}`);
+      if (resources.length === 0) console.log(chalk.gray("  (none)"));
+      for (const resource of resources) console.log(`  ${chalk.white(resource.identifier)}${chalk.gray("  →  ")}${chalk.dim(resource.path)}`);
+      console.log(chalk.green("Total:") + " " + chalk.bold(resources.length.toString()) + " " + chalk.gray(label));
+    }
     if (config.protectedExtensions.length > 0) {
       console.log(chalk.cyan("Protected:") + " " + config.protectedExtensions.map((p) => chalk.bold.cyan(p)).join(chalk.gray(", ")));
     }
@@ -898,6 +981,7 @@ async function main(): Promise<void> {
   }
 
   let selectedPaths: string[];
+  let selectedResources: ResourceSelection = {};
 
   if (options.minimal) {
     // Minimal mode: only protected extensions
@@ -910,13 +994,16 @@ async function main(): Promise<void> {
       console.log(chalk.green(`Minimal mode: loading ${selectedPaths.length} protected extension(s)`));
     }
   } else if (options.profile) {
-    // Launch with profile
+    // Launch with profile; legacy profiles retain Pi's default skill/prompt discovery.
     selectedPaths = getProfileExtensions(options.profile, config, discovered);
+    selectedResources = getProfileResources(options.profile, config, discoveredResources);
     console.log(chalk.green(`Launching with profile "${options.profile}" (${selectedPaths.length} extensions)`));
   } else if (options.select || (options.extensions.length === 0 && !options.minimal && !options.profile)) {
     // Interactive selection mode (default when no explicit selection/profile)
-    selectedPaths = await runInteractiveSelection(discovered, config);
-    if (selectedPaths.length === 0 && config.protectedExtensions.length === 0) {
+    const selected = await runInteractiveResourceSelection(discoveredResources, config);
+    selectedPaths = selected.extensions;
+    selectedResources = { skills: selected.skills, prompts: selected.prompts };
+    if (selectedPaths.length === 0 && selected.skills.length === 0 && selected.prompts.length === 0 && config.protectedExtensions.length === 0) {
       console.log(chalk.yellow("No extensions selected. Use --minimal or configure protected extensions."));
       process.exit(0);
     }
@@ -963,6 +1050,7 @@ async function main(): Promise<void> {
       options.passthrough,
       options.profile,
       options.sessionId ? ["--session-id", options.sessionId] : [],
+      selectedResources,
     );
     printRelaunchCommand(process.argv.slice(2), ipcDir);
     process.exit(exitCode);

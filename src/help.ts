@@ -16,7 +16,7 @@ ${heading("Usage")}
 ${heading("Options")}
   ${option("-l, --list")}                  List discovered extensions and their sources
   ${option("-e, --extension")} ${value("<id>")}        Select an extension to load ${comment("(repeatable)")}
-  ${option("-s, --select")}                Open interactive extension selection menu
+  ${option("-s, --select")}                Open interactive resource selection menu
   ${option("-m, --minimal")}               Launch with only protected extensions
       ${option("--profile")} ${value("<name>")}        Launch using a saved profile
       ${option("--profiles")}              List available profiles
@@ -33,7 +33,8 @@ ${heading("Behavior")}
   selected extensions. Protected extensions are always included.
 
   ${option("--profile")} loads a saved profile. ${option("--select")} opens the interactive selector.
-  With no explicit selection or profile, the selector opens automatically.
+  With no explicit selection or profile, the selector opens automatically for extensions,
+  skills, and prompt templates.
 
   ${option("--minimal")} loads only protected extensions. Remaining arguments are
   forwarded to Pi, including ${option("--continue")}, ${option("--resume")}, and ${option("--session")}.

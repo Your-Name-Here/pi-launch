@@ -1,8 +1,8 @@
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import type { DiscoveredExtension, PackageManagerType, ResolvedResource, SettingsManagerConstructor } from "./types.js";
+import type { DiscoveredExtension, DiscoveredResource, DiscoveredResources, PackageManagerType, ResolvedResource, SettingsManagerConstructor } from "./types.js";
 
 const require = createRequire(import.meta.url);
 
@@ -32,23 +32,42 @@ async function loadPiSdk(): Promise<{ SettingsManager: SettingsManagerConstructo
   return { SettingsManager: piModule.SettingsManager, DefaultPackageManager: piModule.DefaultPackageManager };
 }
 
-export async function discoverExtensions(cwd: string, agentDir: string): Promise<DiscoveredExtension[]> {
+function mapResources(resources: ResolvedResource[], kind: "extension" | "skill" | "prompt"): DiscoveredResource[] {
+  return resources.filter((resource) => resource.enabled).map((resource) => ({
+    identifier: generateResourceIdentifier(resource, kind),
+    displayName: generateDisplayName(resource),
+    source: resource.metadata.source,
+    scope: resource.metadata.scope,
+    path: resource.path,
+    enabled: resource.enabled,
+    origin: resource.metadata.origin,
+    baseDir: resource.metadata.baseDir,
+    packageRoot: resource.metadata.packageRoot,
+  }));
+}
+
+export async function discoverResources(cwd: string, agentDir: string): Promise<DiscoveredResources> {
   const { SettingsManager, DefaultPackageManager } = await loadPiSdk();
   const settingsManager = SettingsManager.create(cwd, agentDir);
   const packageManager = new DefaultPackageManager({ cwd, agentDir, settingsManager });
   const resolved = await packageManager.resolve();
+  return {
+    extensions: mapResources(resolved.extensions, "extension"),
+    skills: mapResources(resolved.skills, "skill"),
+    prompts: mapResources(resolved.prompts, "prompt"),
+  };
+}
 
-  return resolved.extensions.filter((ext) => ext.enabled).map((ext) => ({
-    identifier: generateExtensionIdentifier(ext),
-    displayName: generateDisplayName(ext),
-    source: ext.metadata.source,
-    scope: ext.metadata.scope,
-    path: ext.path,
-    enabled: ext.enabled,
-    origin: ext.metadata.origin,
-    baseDir: ext.metadata.baseDir,
-    packageRoot: ext.metadata.packageRoot,
-  }));
+export async function discoverExtensions(cwd: string, agentDir: string): Promise<DiscoveredExtension[]> {
+  return (await discoverResources(cwd, agentDir)).extensions;
+}
+
+function generateResourceIdentifier(ext: ResolvedResource, kind: "extension" | "skill" | "prompt"): string {
+  const identifier = generateExtensionIdentifier(ext);
+  if (kind === "prompt" && ext.metadata.origin === "package") {
+    return `${identifier}/${basename(ext.path).replace(/\\.(md|txt)$/, "")}`;
+  }
+  return identifier;
 }
 
 function generateExtensionIdentifier(ext: ResolvedResource): string {
@@ -61,7 +80,7 @@ function generateExtensionIdentifier(ext: ResolvedResource): string {
   if (metadata.origin === "top-level") {
     const pathParts = ext.path.split(/[\\/]/);
     const fileName = pathParts.pop() || "";
-    if ((fileName === "index.ts" || fileName === "index.js") && pathParts.length > 0) return pathParts[pathParts.length - 1]!;
+    if ((fileName === "index.ts" || fileName === "index.js" || fileName === "SKILL.md") && pathParts.length > 0) return pathParts[pathParts.length - 1]!;
     return fileName.replace(/\.ts$/, "").replace(/\.js$/, "");
   }
   if (metadata.origin === "package" && metadata.baseDir) {

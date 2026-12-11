@@ -1,6 +1,6 @@
 # pi-launch
 
-A lightweight TypeScript CLI that wraps the installed Pi coding agent and supports launching it with an explicit selection of extensions.
+A lightweight TypeScript CLI that wraps the installed Pi coding agent and supports launching it with an explicit selection of extensions, skills, and prompt templates.
 
 ## Overview
 
@@ -8,15 +8,15 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 
 ## Features
 
-- **Extension Discovery**: Uses Pi's existing resource discovery mechanisms to find all configured extensions (global, project-local, npm-installed, Git-installed, and built-in)
+- **Resource Discovery**: Uses Pi's existing resource discovery mechanisms to find configured extensions, skills, and prompt templates
 - **Explicit Selection**: Select exactly which extensions to load using `--extension <identifier>` (repeatable)
-- **Interactive Selection**: Use `--select` to open an interactive checkbox menu for extension selection
+- **Independent Resource Selection**: Interactive selection independently filters extensions, skills, and prompt templates
 - **Default Interactive Behavior**: When no explicit selection or profile is given, the interactive selector opens automatically
 - **In-session Switching**: Launcher-managed sessions load a companion extension; use `/extensions` to change active extensions and restart while resuming the same conversation
-- **Profiles**: Save and reuse named extension selections for recurring workflows
+- **Profiles**: Save and reuse named selections of extensions, skills, and prompt templates
 - **Protected Extensions**: Configure extensions that must always be loaded and cannot be deselected
 - **Minimal Mode**: Launch with only protected extensions using `--minimal`
-- **Filtered Launch**: When extensions are explicitly selected, Pi is launched with `--no-extensions` and only the requested extensions are loaded via `-e`
+- **Filtered Launch**: Filtered resource types use Pi's `--no-*` flags and repeatable resource flags; legacy profiles retain Pi's default discovery
 - **Passthrough**: All remaining arguments are forwarded to Pi, including session resume flags (`--continue`, `--resume`, `--session`, etc.)
 - **Cross-platform**: Works on Windows CMD and Linux
 - **Preserves Behavior**: Working directory, environment, terminal interaction, and process exit codes are preserved
@@ -33,7 +33,7 @@ npm link  # optional, makes `pi-launch` available globally
 ## Usage
 
 ```bash
-# List all discovered extensions
+# List all discovered extensions, skills, and prompt templates
 pi-launch --list
 
 # Launch Pi with only specific extensions
@@ -45,7 +45,7 @@ pi-launch -e npm:pi-subagents
 # Resume a session with a different extension selection
 pi-launch -e codex-usage --continue
 
-# Interactive extension selection (explicit)
+# Interactive selection for extensions, skills, and prompt templates
 pi-launch --select
 
 # Default behavior - opens interactive selector when no explicit selection/profile
@@ -70,9 +70,9 @@ pi-launch --profile work --continue         # Resume session with profile
 
 | Option | Short | Description |
 |--------|-------|-------------|
-| `--list` | `-l` | List discovered extensions and their sources |
+| `--list` | `-l` | List discovered extensions, skills, and prompt templates |
 | `--extension <id>` | `-e` | Select an extension to load (repeatable) |
-| `--select` | `-s` | Open interactive extension selection menu |
+| `--select` | `-s` | Open interactive resource selection menus |
 | `--minimal` | `-m` | Launch with only protected extensions |
 | `--profile <name>` | | Launch using a saved profile (no short option - conflicts with Pi's `-p`) |
 | `--profiles` | | List available profiles |
@@ -103,7 +103,9 @@ Configuration is global by default: on Windows use `%APPDATA%\pi-launch\config.j
   "profiles": {
     "work": {
       "name": "work",
-      "extensions": ["C:\\Users\\Cody\\.pi\\agent\\extensions\\plan-mode\\index.ts"]
+      "extensions": ["C:\\Users\\Cody\\.pi\\agent\\extensions\\plan-mode\\index.ts"],
+      "skills": ["C:\\Users\\Cody\\.pi\\agent\\skills\\align-docs\\SKILL.md"],
+      "prompts": ["C:\\Users\\Cody\\.pi\\agent\\prompts\\plan-goal.md"]
     }
   }
 }
@@ -128,12 +130,12 @@ The launcher gracefully shuts down and relaunches Pi with the new extension set,
 
 ## Profiles
 
-Profiles are named, reusable extension selections stored in the same global `config.json`: 
+Profiles are named, reusable resource selections stored in the same global `config.json`:
 
-- **Create**: `pi-launch --create-profile <name>` opens the interactive selector; selected extensions are saved (protected extensions are excluded from the profile since they're added automatically at launch)
+- **Create**: `pi-launch --create-profile <name>` opens independent selectors; selected extensions, skills, and prompts are saved (protected extensions are excluded from the profile since they're added automatically at launch)
 - **List**: `pi-launch --profiles` shows all profiles with their extensions
-- **Launch**: `pi-launch --profile <name>` launches Pi with the profile's extensions plus protected extensions
-- **Edit**: `pi-launch --edit-profile <name>` opens the interactive selector pre-populated with the profile's current extensions
+- **Launch**: `pi-launch --profile <name>` launches Pi with the profile's extensions plus protected extensions and applies explicit skill/prompt filters when present
+- **Edit**: `pi-launch --edit-profile <name>` opens independent selectors for the profile's resources
 - **Delete**: `pi-launch --delete-profile <name>` prompts for confirmation then deletes the profile
 
 Profiles persist across launcher invocations. Invalid profiles or unresolved extensions prevent launching (fail closed).
@@ -148,10 +150,12 @@ Run `pi-launch --select` (or just `pi-launch` with no explicit selection/profile
 - **Confirm**: Enter
 - **Cancel**: Ctrl+C (exits without launching Pi)
 - **Protected extensions**: Shown with "protected" status, pre-checked and disabled
+- **Skills and prompts**: Each has its own selector; selecting none explicitly disables discovery for that type
+- **Backward compatibility**: Profiles without `skills` or `prompts` fields retain Pi's normal discovery
 
 ## How It Works
 
-1. **Discovery**: Uses Pi's `SettingsManager` and `DefaultPackageManager` to discover all configured extensions
+1. **Discovery**: Uses Pi's `SettingsManager` and `DefaultPackageManager` to discover all configured extensions, skills, and prompt templates
 2. **Validation**: Validates all protected extensions exist in the discovered list (fail closed)
 3. **Resolution**: Maps user-provided identifiers to actual extension file paths
 4. **Launch**: When extensions are explicitly selected:

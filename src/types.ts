@@ -42,7 +42,7 @@ export interface PackageInstallFailure {
   message: string;
 }
 
-export interface DiscoveredExtension {
+export interface DiscoveredResource {
   identifier: string;
   displayName: string;
   source: string;
@@ -52,6 +52,19 @@ export interface DiscoveredExtension {
   origin: "package" | "top-level";
   baseDir?: string;
   packageRoot?: string;
+}
+
+export type DiscoveredExtension = DiscoveredResource;
+
+export interface DiscoveredResources {
+  extensions: DiscoveredExtension[];
+  skills: DiscoveredResource[];
+  prompts: DiscoveredResource[];
+}
+
+export interface ResourceSelection {
+  skills?: string[];
+  prompts?: string[];
 }
 
 export interface LauncherOptions {
@@ -72,7 +85,7 @@ export interface LauncherOptions {
   passthrough: string[];
 }
 
-export interface Profile {
+export interface Profile extends ResourceSelection {
   name: string;
   extensions: string[];
 }
