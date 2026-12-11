@@ -7,7 +7,6 @@
  * or persistent configuration.
  */
 
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -18,177 +17,15 @@ import chalk from "chalk";
 import { checkbox, confirm } from "@inquirer/prompts";
 import { loadConfig, saveConfig } from "./config.js";
 import { showHelp, showVersion } from "./help.js";
+import { discoverExtensions, resolvePiInstallation } from "./discovery.js";
 import type {
   DiscoveredExtension,
   LauncherConfig,
   LauncherOptions,
-  PackageManagerType,
-  ResolvedResource,
   RestartRequest,
-  SettingsManagerConstructor,
 } from "./types.js";
 
-const require = createRequire(import.meta.url);
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-/**
- * Resolve the Pi installation path using the same mechanism as the pi launcher.
- */
-function resolvePiInstallation(): { cliPath: string; agentDir: string; installRoot: string } {
-  const agentDir = resolve(process.env.USERPROFILE || process.env.HOME || ".", ".pi", "agent");
-  const installRoot = join(agentDir, "install");
-  const currentFile = join(installRoot, "current-version");
-
-  if (!existsSync(currentFile)) {
-    throw new Error(`Pi installation not found: ${currentFile} does not exist`);
-  }
-
-  const currentVersion = require("node:fs").readFileSync(currentFile, "utf8").trim();
-  const releaseDir = join(installRoot, "releases", currentVersion);
-  const packageDir = join(releaseDir, "node_modules", "@earendil-works", "pi-coding-agent");
-
-  // Read the package.json to find the CLI entry point
-  const packageJsonPath = join(packageDir, "package.json");
-  if (!existsSync(packageJsonPath)) {
-    throw new Error(`Pi package.json not found at ${packageJsonPath}`);
-  }
-
-  const packageJson = JSON.parse(require("node:fs").readFileSync(packageJsonPath, "utf8"));
-  const binPath = typeof packageJson.bin === "string" ? packageJson.bin : packageJson.bin?.pi;
-  if (!binPath) {
-    throw new Error("Pi does not declare a 'pi' bin entry");
-  }
-
-  const cliPath = resolve(packageDir, binPath);
-  if (!existsSync(cliPath)) {
-    throw new Error(`Pi CLI not found at ${cliPath}`);
-  }
-
-  return { cliPath, agentDir, installRoot };
-}
-
-/**
- * Load Pi's SDK modules dynamically to access discovery APIs.
- */
-async function loadPiSdk(): Promise<{ SettingsManager: SettingsManagerConstructor; DefaultPackageManager: new (...args: unknown[]) => PackageManagerType }> {
-  const { cliPath, agentDir } = resolvePiInstallation();
-  const piDistDir = dirname(dirname(cliPath));
-  const indexPath = join(piDistDir, "index.js");
-
-  // Import using file:// URL for ESM compatibility
-  const { pathToFileURL } = await import("node:url");
-  const piModule = await import(pathToFileURL(indexPath).href);
-
-  return {
-    SettingsManager: piModule.SettingsManager,
-    DefaultPackageManager: piModule.DefaultPackageManager,
-  };
-}
-
-/**
- * Discover all extensions using Pi's native resource discovery.
- */
-async function discoverExtensions(cwd: string, agentDir: string): Promise<DiscoveredExtension[]> {
-  const { SettingsManager, DefaultPackageManager } = await loadPiSdk();
-
-  const settingsManager = SettingsManager.create(cwd, agentDir);
-  const packageManager = new DefaultPackageManager({
-    cwd,
-    agentDir,
-    settingsManager,
-  });
-
-  const resolved = await packageManager.resolve();
-
-  // Filter only extensions and build a map by identifier
-  const extensions: DiscoveredExtension[] = [];
-
-  for (const ext of resolved.extensions) {
-    if (!ext.enabled) continue;
-
-    // Generate a stable identifier for the extension
-    const identifier = generateExtensionIdentifier(ext);
-    const displayName = generateDisplayName(ext);
-
-    extensions.push({
-      identifier,
-      displayName,
-      source: ext.metadata.source,
-      scope: ext.metadata.scope,
-      path: ext.path,
-      enabled: ext.enabled,
-      origin: ext.metadata.origin,
-      baseDir: ext.metadata.baseDir,
-      packageRoot: ext.metadata.packageRoot,
-    });
-  }
-
-  return extensions;
-}
-
-/**
- * Generate a stable, human-readable identifier for an extension.
- * Priority: package name > directory name > file stem
- */
-function generateExtensionIdentifier(ext: ResolvedResource): string {
-  const { metadata } = ext;
-
-  // For npm packages, use the package name
-  if (metadata.origin === "package" && metadata.source.startsWith("npm:")) {
-    return metadata.source.replace("npm:", "");
-  }
-
-  // For Git packages, use the repo name
-  if (metadata.origin === "package" && metadata.source.startsWith("git:")) {
-    const match = metadata.source.match(/([^/]+)(?:\.git)?$/);
-    return match ? match[1]! : metadata.source;
-  }
-
-  // For top-level extensions in a subdirectory (e.g., extensions/foo/index.ts),
-  // extract the directory name from the path
-  if (metadata.origin === "top-level") {
-    const pathParts = ext.path.split(/[\\/]/);
-    const fileName = pathParts.pop() || "";
-    if ((fileName === "index.ts" || fileName === "index.js") && pathParts.length > 0) {
-      // The parent directory is the extension name
-      return pathParts[pathParts.length - 1]!;
-    }
-    // Otherwise use the file stem
-    return fileName.replace(/\.ts$/, "").replace(/\.js$/, "");
-  }
-
-  // For local packages (extensions/foo), use the directory name
-  if (metadata.origin === "package" && metadata.baseDir) {
-    const dirName = metadata.baseDir.split(/[\\/]/).pop();
-    if (dirName) return dirName;
-  }
-
-  // Fallback: use the file stem
-  const fileName = ext.path.split(/[\\/]/).pop() || "";
-  return fileName.replace(/\.ts$/, "").replace(/\.js$/, "");
-}
-
-/**
- * Generate a display name for the extension.
- */
-function generateDisplayName(ext: ResolvedResource): string {
-  const { metadata } = ext;
-
-  if (metadata.origin === "package" && metadata.packageRoot) {
-    const pkgJsonPath = join(metadata.packageRoot, "package.json");
-    if (existsSync(pkgJsonPath)) {
-      try {
-        const pkg = JSON.parse(require("node:fs").readFileSync(pkgJsonPath, "utf8"));
-        if (pkg.name) return pkg.name;
-        if (pkg.displayName) return pkg.displayName;
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  return generateExtensionIdentifier(ext);
-}
 
 /**
  * Parse command-line arguments.
