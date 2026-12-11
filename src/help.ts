@@ -40,6 +40,10 @@ ${heading("Behavior")}
   disables discovery for that resource type. Legacy profiles without resource fields retain
   Pi's normal discovery.
 
+  At startup, pi-launch compares the installed Pi version with npm. New versions are
+  reported with a changelog link. Set autoUpdate to true in config.json to enable Pi's
+  self-update command; it is false by default.
+
   ${option("--minimal")} loads only protected extensions. Remaining arguments are
   forwarded to Pi, including ${option("--continue")}, ${option("--resume")}, and ${option("--session")}.
 

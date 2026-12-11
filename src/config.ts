@@ -19,6 +19,7 @@ export function loadConfig(moduleDir = dirname(fileURLToPath(import.meta.url))):
       try {
         const config = JSON.parse(readFileSync(path, "utf8"));
         return {
+          autoUpdate: config.autoUpdate === true,
           protectedExtensions: Array.isArray(config.protectedExtensions) ? config.protectedExtensions : [],
           theme: typeof config.theme === "string" ? config.theme : "default",
           profiles: config.profiles && typeof config.profiles === "object" ? config.profiles : {},
@@ -29,7 +30,7 @@ export function loadConfig(moduleDir = dirname(fileURLToPath(import.meta.url))):
     }
   }
 
-  return { protectedExtensions: [], theme: "default", profiles: {} };
+  return { autoUpdate: false, protectedExtensions: [], theme: "default", profiles: {} };
 }
 
 export function saveConfig(config: LauncherConfig, moduleDir = dirname(fileURLToPath(import.meta.url))): void {

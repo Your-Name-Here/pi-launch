@@ -19,6 +19,7 @@ import { checkbox, confirm } from "@inquirer/prompts";
 import { loadConfig, saveConfig } from "./config.js";
 import { showHelp, showVersion } from "./help.js";
 import { discoverResources, resolvePiInstallation } from "./discovery.js";
+import { checkForPiUpdate } from "./update-check.js";
 import type {
   DiscoveredExtension,
   DiscoveredResource,
@@ -871,10 +872,13 @@ function printRelaunchCommand(argv: string[], ipcDir?: string): void {
  */
 async function main(): Promise<void> {
   const cwd = process.cwd();
-  const { cliPath, agentDir } = resolvePiInstallation();
+  let { cliPath, agentDir, installRoot } = resolvePiInstallation();
 
   const options = parseCliArgs(process.argv.slice(2));
   const config = loadConfig();
+  if (checkForPiUpdate(config, cliPath, installRoot)) {
+    ({ cliPath, agentDir, installRoot } = resolvePiInstallation());
+  }
 
   if (options.help) {
     showHelp();

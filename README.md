@@ -19,6 +19,8 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 - **Filtered Launch**: Filtered resource types use Pi's `--no-*` flags and repeatable resource flags; legacy profiles retain Pi's default discovery
 - **Passthrough**: All remaining arguments are forwarded to Pi, including session resume flags (`--continue`, `--resume`, `--session`, etc.)
 - **Cross-platform**: Works on Windows CMD and Linux
+- **Version Check**: Compares installed Pi with the latest npm version at startup and reports updates with a changelog link
+- **Optional Auto-Update**: Pi self-updating is disabled by default and can be enabled with `autoUpdate: true`
 - **Preserves Behavior**: Working directory, environment, terminal interaction, and process exit codes are preserved
 
 ## Installation
@@ -101,6 +103,7 @@ Configuration is global by default: on Windows use `%APPDATA%\pi-launch\config.j
 
 ```json
 {
+  "autoUpdate": false,
   "protectedExtensions": ["codex-usage", "jev-router"],
   "theme": "default",
   "profiles": {
@@ -113,6 +116,26 @@ Configuration is global by default: on Windows use `%APPDATA%\pi-launch\config.j
   }
 }
 ```
+
+### Pi Version Checks and Updates
+
+At the start of every `pi-launch` command, the launcher compares `pi --version` with:
+
+```bash
+npm view @earendil-works/pi-coding-agent version
+```
+
+When a newer version is available, it reports both versions and prints the corresponding release link, such as `https://github.com/earendil-works/pi/releases/tag/v1.10.0`.
+
+Automatic updates are disabled by default:
+
+```json
+{
+  "autoUpdate": false
+}
+```
+
+Set `autoUpdate` to `true` to allow pi-launch to run Pi's `pi update pi` self-update command. No update is performed when it is false.
 
 ### Protected Extensions
 
@@ -158,9 +181,10 @@ Run `pi-launch --select` (or just `pi-launch` with no explicit selection/profile
 
 ## How It Works
 
-1. **Discovery**: Uses Pi's `SettingsManager` and `DefaultPackageManager` to discover all configured extensions, skills, and prompt templates
-2. **Validation**: Validates all protected extensions and profile resources exist in the discovered lists (fail closed)
-3. **Filtering**: For explicitly selected skills or prompts, passes Pi `--no-skills` / `--skill` or `--no-prompt-templates` / `--prompt-template` flags
+1. **Version check**: Compares the installed Pi version with npm and optionally runs Pi's self-update command
+2. **Discovery**: Uses Pi's `SettingsManager` and `DefaultPackageManager` to discover all configured extensions, skills, and prompt templates
+3. **Validation**: Validates all protected extensions and profile resources exist in the discovered lists (fail closed)
+4. **Filtering**: For explicitly selected skills or prompts, passes Pi `--no-skills` / `--skill` or `--no-prompt-templates` / `--prompt-template` flags
 3. **Resolution**: Maps user-provided identifiers to actual extension file paths
 4. **Launch**: When extensions are explicitly selected:
    - Adds `--no-extensions` to disable automatic discovery

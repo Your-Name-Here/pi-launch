@@ -91,6 +91,7 @@ export interface Profile extends ResourceSelection {
 }
 
 export interface LauncherConfig {
+  autoUpdate: boolean;
   protectedExtensions: string[];
   theme: string;
   profiles: Record<string, Profile>;
