@@ -84,6 +84,7 @@ export interface LauncherOptions {
   protect: string | undefined;
   unprotect: string | undefined;
   sessionId: string | undefined;
+  mcpDisabled: string[];
   passthrough: string[];
 }
 
@@ -92,6 +93,8 @@ export interface Profile extends ResourceSelection {
   extensions: string[];
   /** Session-scoped MCP servers registered by the pi-launch companion. */
   mcpServers?: Record<string, McpServerConfig>;
+  /** MCP servers disabled for this profile/session. These servers from the global or project mcp.json will be excluded. */
+  disabledMcp?: string[];
 }
 
 export interface LauncherConfig {
@@ -111,4 +114,6 @@ export interface RestartRequest {
   sessionDir: string;
   cwd: string;
   passthroughArgs: string[];
+  disabledMcp?: string[];
+  mcpOverride?: boolean;
 }

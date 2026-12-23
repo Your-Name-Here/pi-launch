@@ -13,7 +13,7 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 - **Independent Resource Selection**: Interactive selection independently filters extensions, skills, and prompt templates
 - **Default Interactive Behavior**: When no arguments are given, saved profiles appear as color-coded launch choices, with options to launch Pi with all extensions or open the custom resource builder
 - **In-session Switching**: Launcher-managed sessions load a companion extension; use `/extensions` to change active extensions and restart while resuming the same conversation
-- **Profiles**: Save and reuse named selections of extensions, skills, and prompt templates
+- **Profiles**: Save and reuse named selections of extensions, skills, prompt templates, and session-scoped MCP servers
 - **Protected Extensions**: Configure extensions that must always be loaded and cannot be deselected
 - **Minimal Mode**: Launch with only protected extensions using `--minimal`
 - **Filtered Launch**: Filtered resource types use Pi's `--no-*` flags and repeatable resource flags; legacy profiles retain Pi's default discovery
@@ -21,6 +21,7 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 - **Cross-platform**: Works on Windows CMD and Linux
 - **Version Check**: Compares installed Pi with the latest npm version at startup and reports updates with a changelog link
 - **Optional Auto-Update**: Pi self-updating is disabled by default and can be enabled with `autoUpdate: true`
+- **Session MCP Isolation**: Selectively enable global/project MCP servers without modifying either source `mcp.json`
 - **Preserves Behavior**: Working directory, environment, terminal interaction, and process exit codes are preserved
 
 ## Installation
@@ -182,32 +183,26 @@ Run `pi-launch --select` (or `pi-launch` with arguments) to open the interactive
 - **Skills and prompts**: Each has its own selector; selecting none explicitly disables discovery for that type
 - **Backward compatibility**: Profiles without `skills` or `prompts` fields retain Pi's normal discovery
 
-### Profile MCP servers
+### Session-scoped MCP selection
 
-Profiles may also contain session-scoped MCP server definitions under `mcpServers`. The
-pi-launch companion registers these with Pi for that session without modifying the user's
-`~/.pi/agent/mcp.json`:
+Custom sessions and profiles discover MCP servers from both `~/.pi/agent/mcp.json` and
+`.pi/mcp.json`. The selector checks every discovered server by default and stores only
+unchecked names in the profile's `disabledMcp` field:
 
 ```json
 {
-  "profiles": {
-    "work": {
-      "name": "work",
-      "extensions": [],
-      "mcpServers": {
-        "jira": {
-          "url": "https://example.com/mcp",
-          "exposure": "codemode"
-        }
-      }
-    }
-  }
+  "name": "work",
+  "extensions": [],
+  "disabledMcp": ["jira"]
 }
 ```
 
-MCP registrations are session-scoped and are re-applied after an in-session extension
-restart. A same-named server in Pi's `mcp.json` takes precedence, so profile servers
-should use names that are not already configured globally or in the project.
+Pi-launch writes a temporary agent directory containing the selected MCP subset, while
+copying normal settings, models, and credentials. It starts Pi with project trust disabled
+for that process, so the original project and global `mcp.json` files are never modified
+or loaded in addition to the session config. The selection is preserved across `/extensions`
+restarts and in the printed relaunch command. Legacy profiles without `disabledMcp` keep
+all discovered servers enabled.
 
 ## How It Works
 

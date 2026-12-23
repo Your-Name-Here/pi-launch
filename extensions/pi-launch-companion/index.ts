@@ -12,6 +12,7 @@ interface Profile {
   name: string;
   extensions: string[];
   mcpServers?: Record<string, McpServerConfig>;
+  disabledMcp?: string[];
 }
 interface RestartRequest {
   type: "restart";
@@ -23,6 +24,7 @@ interface RestartRequest {
   sessionDir: string;
   cwd: string;
   passthroughArgs: string[];
+  disabledMcp?: string[];
 }
 
 const ipcDir = process.env.PI_LAUNCH_IPC_DIR;
@@ -95,6 +97,40 @@ async function selectExtensions(ctx: ExtensionCommandContext, active: string[], 
   return result;
 }
 
+async function selectMcpDisabled(ctx: ExtensionCommandContext, names: string[], initialDisabled: string[]): Promise<string[] | undefined> {
+  if (names.length === 0) return [];
+  const result = await ctx.ui.custom<string[] | undefined>((_tui, theme, keybindings, done) => {
+    let cursor = 0;
+    const enabled = new Set(names.filter((name) => !initialDisabled.includes(name)));
+    return {
+      render(width: number): string[] {
+        const lines = [theme.fg("accent", "Select MCP servers (Space toggle, Enter apply, Esc cancel)"), ""];
+        for (let index = 0; index < names.length; index += 1) {
+          const marker = index === cursor ? chalk.cyan("❯") : " ";
+          const checked = enabled.has(names[index]!) ? chalk.green("◉") : chalk.gray("○");
+          lines.push(truncateToWidth(`${marker}${checked} ${names[index]}`, width));
+        }
+        return lines;
+      },
+      handleInput(data: string): void {
+        if (keybindings.matches(data, "tui.select.cancel")) { done(undefined); return; }
+        if (keybindings.matches(data, "tui.select.up")) { cursor = Math.max(0, cursor - 1); return; }
+        if (keybindings.matches(data, "tui.select.down")) { cursor = Math.min(names.length - 1, cursor + 1); return; }
+        if (keybindings.matches(data, "tui.select.confirm")) {
+          done(names.filter((name) => !enabled.has(name)));
+          return;
+        }
+        if (data === " ") {
+          const name = names[cursor];
+          if (name) enabled.has(name) ? enabled.delete(name) : enabled.add(name);
+        }
+      },
+      invalidate() {},
+    };
+  }, { overlay: true, blocked: { kind: "question", message: "Select MCP servers" } });
+  return result;
+}
+
 async function handleExtensions(_args: string, ctx: ExtensionCommandContext): Promise<void> {
   if (!ipcDir) { await ctx.ui.notify("pi-launch IPC is unavailable; this session is not launcher-managed.", "error"); return; }
   const sessionFile = ctx.sessionManager.getSessionFile();
@@ -106,13 +142,24 @@ async function handleExtensions(_args: string, ctx: ExtensionCommandContext): Pr
   const result = await selectExtensions(ctx, active, config.protectedExtensions, all, config.profiles);
   if (!result) return;
 
+  const mcpSelection = readJson<{ serverNames: string[]; disabledMcp: string[] }>("mcp-selection.json", { serverNames: [], disabledMcp: [] });
+  const profileDisabled = result.profile && Array.isArray(config.profiles[result.profile]?.disabledMcp)
+    ? config.profiles[result.profile]!.disabledMcp!
+    : mcpSelection.disabledMcp;
+  const disabledMcp = result.profile ? profileDisabled : await selectMcpDisabled(ctx, mcpSelection.serverNames, mcpSelection.disabledMcp);
+  if (!disabledMcp) return;
+
   const paths = [...new Set(result.paths)];
+  const currentDisabled = [...mcpSelection.disabledMcp].sort();
+  const nextDisabled = [...disabledMcp].sort();
   const unchanged = paths.length === active.length && paths.every((path) => active.includes(path));
-  if (unchanged && !result.profile) { await ctx.ui.notify("Selection unchanged; no restart needed.", "info"); return; }
+  const mcpUnchanged = currentDisabled.length === nextDisabled.length && currentDisabled.every((name, index) => name === nextDisabled[index]);
+  if (unchanged && mcpUnchanged && !result.profile) { await ctx.ui.notify("Selection unchanged; no restart needed.", "info"); return; }
 
   const request: RestartRequest = {
     type: "restart", extensions: paths, profileName: result.profile,
-    mcpServers: result.profile ? config.profiles[result.profile]?.mcpServers : undefined,
+    mcpServers: mcpSelection.serverNames.length > 0 ? readJson<Record<string, McpServerConfig>>("mcp-servers.json", {}) : undefined,
+    disabledMcp,
     sessionId: ctx.sessionManager.getSessionId(), sessionFile,
     sessionDir: ctx.sessionManager.getSessionDir(), cwd: ctx.cwd,
     passthroughArgs: readJson<string[]>("passthrough-args.json", []),
@@ -123,16 +170,6 @@ async function handleExtensions(_args: string, ctx: ExtensionCommandContext): Pr
 }
 
 export default function (pi: ExtensionAPI): void {
-  const mcpServers = readJson<Record<string, McpServerConfig>>("mcp-servers.json", {});
-  for (const [name, serverConfig] of Object.entries(mcpServers)) {
-    try {
-      pi.registerMcpServer(name, serverConfig);
-    } catch (error) {
-      // Registration errors are surfaced without preventing Pi from starting.
-      console.error(`[pi-launch] Failed to register MCP server "${name}": ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
   pi.on("session_start", async (_event, ctx) => {
     if (ipcDir) {
       writeFileSync(join(ipcDir, "session-info.json"), JSON.stringify({
