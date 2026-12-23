@@ -4,7 +4,7 @@ A lightweight TypeScript CLI that wraps the installed Pi coding agent and suppor
 
 ## Overview
 
-Pi 1.9.1 does not expose a public API for session-scoped extension unloading. This launcher provides an alternative without modifying Pi core or persistent configuration.
+Pi (verified against 1.11.0) does not expose a public API for session-scoped extension unloading. This launcher provides an alternative without modifying Pi core or persistent configuration.
 
 ## Features
 
@@ -16,6 +16,7 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 - **Profiles**: Save and reuse named selections of extensions, skills, and prompt templates
 - **Protected Extensions**: Configure extensions that must always be loaded and cannot be deselected
 - **Minimal Mode**: Launch with only protected extensions using `--minimal`
+- **Session Builder (opt-in)**: `pi-launch --tui` opens a full-screen dashboard for composing a session, including launch options such as session name, resume mode, in-memory sessions, and tool search
 - **Filtered Launch**: Filtered resource types use Pi's `--no-*` flags and repeatable resource flags; legacy profiles retain Pi's default discovery
 - **Passthrough**: All remaining arguments are forwarded to Pi, including session resume flags (`--continue`, `--resume`, `--session`, etc.)
 - **Cross-platform**: Works on Windows CMD and Linux
@@ -268,15 +269,20 @@ Tests cover:
 | M3-6 | Cancelling an interactive operation leaves configuration unchanged | ✅ |
 | M3-7 | Existing launcher commands and Pi argument forwarding remain functional | ✅ |
 | M3-8 | Default behavior offers color-coded saved profiles before the custom selector | ✅ |
+| M4-1 | The session builder opens only with `--tui`/`--TUI` and is skipped entirely otherwise, including after `--` | ✅ |
+| M4-2 | The builder preserves the approved layout, bullets, cursor styling, and subtitle | ✅ |
+| M4-3 | Confirmation tears down Blessed and launches one Pi; cancellation restores the terminal without launching | ✅ |
+| M4-4 | Launch options set session name, resume mode, in-memory sessions, and tool search; explicit CLI arguments take precedence | ✅ |
+| M4-5 | Passthrough and literal `--` arguments survive a builder launch and the printed relaunch command | ✅ |
 
 ## Limitations
 
-- Pi 1.9.1 does not support session-scoped extension unloading; this launcher works around it by using `--no-extensions` with explicit `-e` arguments
+- Pi does not support session-scoped extension unloading; this launcher works around it by using `--no-extensions` with explicit `-e` arguments
 - Extension filtering is per-launch only; persistent configuration is not modified
 - Some extensions may have side effects on startup that persist even when not explicitly selected (if they were previously loaded in the session)
 - Interactive selection requires a TTY; not suitable for CI/CD pipelines (use explicit `-e`, `--profile`, or `--minimal` instead)
 - `-p` short option not available for `--profile` (conflicts with Pi's `-p` print mode)
-- Named profiles and in-session restarting are not implemented (future milestones)
+- The `--tui` dashboard has been verified through automated tests that render its cells and drive its input, but not manually in a live Windows terminal
 
 ## Environment Variables
 

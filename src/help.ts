@@ -63,6 +63,7 @@ ${heading("Examples")}
   ${command("pi-launch -e plan-mode -e todo")}             ${comment("# Explicit extension selection")}
   ${command("pi-launch -e npm:pi-subagents --continue")}   ${comment("# Resume with pi-subagents")}
   ${command("pi-launch --select")}                         ${comment("# Select extensions, skills, and prompts")}
+  ${command("pi-launch --tui")}                             ${comment("# Full-screen session builder")}
   ${command("pi-launch --minimal")}                        ${comment("# Protected extensions only")}
   ${command("pi-launch --profile my-profile")}             ${comment("# Launch a saved resource profile")}
   ${command("pi-launch --create-profile work")}            ${comment("# Save resource selections")}
