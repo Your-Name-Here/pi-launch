@@ -1,17 +1,22 @@
 /**
  * Companion extension for pi-launch in-session extension switching.
  */
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, McpServerConfig } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 interface ExtensionInfo { identifier: string; path: string; source: string }
-interface Profile { name: string; extensions: string[] }
+interface Profile {
+  name: string;
+  extensions: string[];
+  mcpServers?: Record<string, McpServerConfig>;
+}
 interface RestartRequest {
   type: "restart";
   extensions: string[];
+  mcpServers?: Record<string, McpServerConfig>;
   profileName?: string;
   sessionId: string;
   sessionFile: string;
@@ -107,6 +112,7 @@ async function handleExtensions(_args: string, ctx: ExtensionCommandContext): Pr
 
   const request: RestartRequest = {
     type: "restart", extensions: paths, profileName: result.profile,
+    mcpServers: result.profile ? config.profiles[result.profile]?.mcpServers : undefined,
     sessionId: ctx.sessionManager.getSessionId(), sessionFile,
     sessionDir: ctx.sessionManager.getSessionDir(), cwd: ctx.cwd,
     passthroughArgs: readJson<string[]>("passthrough-args.json", []),
@@ -117,6 +123,16 @@ async function handleExtensions(_args: string, ctx: ExtensionCommandContext): Pr
 }
 
 export default function (pi: ExtensionAPI): void {
+  const mcpServers = readJson<Record<string, McpServerConfig>>("mcp-servers.json", {});
+  for (const [name, serverConfig] of Object.entries(mcpServers)) {
+    try {
+      pi.registerMcpServer(name, serverConfig);
+    } catch (error) {
+      // Registration errors are surfaced without preventing Pi from starting.
+      console.error(`[pi-launch] Failed to register MCP server "${name}": ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   pi.on("session_start", async (_event, ctx) => {
     if (ipcDir) {
       writeFileSync(join(ipcDir, "session-info.json"), JSON.stringify({

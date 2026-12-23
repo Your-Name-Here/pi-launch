@@ -182,6 +182,33 @@ Run `pi-launch --select` (or `pi-launch` with arguments) to open the interactive
 - **Skills and prompts**: Each has its own selector; selecting none explicitly disables discovery for that type
 - **Backward compatibility**: Profiles without `skills` or `prompts` fields retain Pi's normal discovery
 
+### Profile MCP servers
+
+Profiles may also contain session-scoped MCP server definitions under `mcpServers`. The
+pi-launch companion registers these with Pi for that session without modifying the user's
+`~/.pi/agent/mcp.json`:
+
+```json
+{
+  "profiles": {
+    "work": {
+      "name": "work",
+      "extensions": [],
+      "mcpServers": {
+        "jira": {
+          "url": "https://example.com/mcp",
+          "exposure": "codemode"
+        }
+      }
+    }
+  }
+}
+```
+
+MCP registrations are session-scoped and are re-applied after an in-session extension
+restart. A same-named server in Pi's `mcp.json` takes precedence, so profile servers
+should use names that are not already configured globally or in the project.
+
 ## How It Works
 
 1. **Version check**: Compares the installed Pi version with npm and optionally runs Pi's self-update command

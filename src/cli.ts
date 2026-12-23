@@ -28,6 +28,7 @@ import type {
   LauncherOptions,
   RestartRequest,
   ResourceSelection,
+  McpServerConfig,
 } from "./types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -368,6 +369,7 @@ function listProfiles(config: LauncherConfig, discovered: DiscoveredExtension[])
     }
     if (profile.skills !== undefined) console.log(`    ${chalk.magenta("skills")} (${profile.skills.length})`);
     if (profile.prompts !== undefined) console.log(`    ${chalk.magenta("prompts")} (${profile.prompts.length})`);
+    if (profile.mcpServers !== undefined) console.log(`    ${chalk.magenta("mcp servers")} (${Object.keys(profile.mcpServers).length})`);
     console.log();
   }
 }
@@ -667,6 +669,27 @@ const PI_VALUE_OPTIONS = new Set([
   "--extension", "-e", "--prompt", "-p",
 ]);
 
+function stripRestartSessionArgs(args: string[]): string[] {
+  const sessionOptions = new Set(["--continue", "-c", "--resume", "-r", "--session", "--session-id"]);
+  const valueOptions = new Set(["--session", "--session-id"]);
+  const result: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (sessionOptions.has(arg)) {
+      if (valueOptions.has(arg)) index += 1;
+      continue;
+    }
+    result.push(arg);
+  }
+  return result;
+}
+
+function stripRestartSessionArgsFromPassthrough(args: string[]): string[] {
+  const split = splitPiPassthrough(args);
+  const nativeArgs = stripRestartSessionArgs(split.nativeArgs);
+  return split.promptArgs.length > 0 ? [...nativeArgs, "--", ...split.promptArgs] : nativeArgs;
+}
+
 function splitPiPassthrough(args: string[]): { nativeArgs: string[]; promptArgs: string[] } {
   const nativeArgs: string[] = [];
   let index = 0;
@@ -712,6 +735,7 @@ function setupIpcDirectory(
   discovered: DiscoveredExtension[],
   selectedPaths: string[],
   passthroughArgs: string[],
+  mcpServers: Record<string, McpServerConfig> = {},
 ): void {
   mkdirSync(ipcDir, { recursive: true });
   
@@ -735,6 +759,7 @@ function setupIpcDirectory(
   
   // Write passthrough args
   writeFileSync(join(ipcDir, "passthrough-args.json"), JSON.stringify(passthroughArgs, null, 2));
+  writeFileSync(join(ipcDir, "mcp-servers.json"), JSON.stringify(mcpServers, null, 2));
 }
 
 /**
@@ -820,16 +845,21 @@ async function launchPiManaged(
   initialProfileName?: string,
   initialNativeArgs: string[] = [],
   initialResources: ResourceSelection = {},
+  initialMcpServers: Record<string, McpServerConfig> = {},
 ): Promise<number> {
   // Set up the companion extension path
   const companionExtPath = resolve(__dirname, "..", "extensions", "pi-launch-companion", "index.ts");
   
   // Build Pi arguments with the companion extension always included
-  const allExtensionPaths = [...new Set([...initialSelectedPaths, companionExtPath])];
+  const allExtensionPaths = [...new Set([
+    ...initialSelectedPaths,
+    ...(Object.keys(initialMcpServers).length > 0 ? ["builtin:mcp"] : []),
+    companionExtPath,
+  ])];
   const piArgs = buildPiArgs(allExtensionPaths, initialPassthrough, initialNativeArgs, initialResources);
   
   // Set up IPC directory
-  setupIpcDirectory(ipcDir, config, discovered, initialSelectedPaths, initialPassthrough);
+  setupIpcDirectory(ipcDir, config, discovered, initialSelectedPaths, initialPassthrough, initialMcpServers);
   writeFileSync(join(ipcDir, "launch-selection.json"), JSON.stringify({
     profileName: initialProfileName,
     extensions: initialSelectedPaths,
@@ -851,15 +881,26 @@ async function launchPiManaged(
   let currentChild: ReturnType<typeof spawn> | null = null;
   let currentSelectedPaths = initialSelectedPaths;
   let currentPassthrough = initialPassthrough;
+  let currentMcpServers = initialMcpServers;
   let exitCode: number | null = null;
   let shutdownRequested = false;
   let restartInProgress = false;
   let completeManaged: ((code: number) => void) | null = null;
   
   const launchPiChild = (extensions: string[], passthrough: string[], sessionFile?: string, isRestartChild = false): Promise<number> => {
-    const childExtensions = [...new Set([...extensions, companionExtPath])];
+    const childExtensions = [...new Set([
+      ...extensions,
+      ...(Object.keys(currentMcpServers).length > 0 ? ["builtin:mcp"] : []),
+      companionExtPath,
+    ])];
     return new Promise((resolve, reject) => {
-      const childArgs = buildPiArgs(childExtensions, passthrough, isRestartChild ? [] : initialNativeArgs, initialResources);
+      const childPassthrough = isRestartChild ? stripRestartSessionArgsFromPassthrough(passthrough) : passthrough;
+      const childArgs = buildPiArgs(
+        childExtensions,
+        childPassthrough,
+        isRestartChild ? stripRestartSessionArgs(initialNativeArgs) : initialNativeArgs,
+        initialResources,
+      );
       if (sessionFile) {
         // Add --session before the option terminator so Pi parses it as a CLI
         // option rather than as prompt text.
@@ -918,6 +959,8 @@ async function launchPiManaged(
     // Update current state
     currentSelectedPaths = request.extensions;
     currentPassthrough = request.passthroughArgs;
+    currentMcpServers = request.mcpServers ?? {};
+    writeFileSync(join(ipcDir, "mcp-servers.json"), JSON.stringify(currentMcpServers, null, 2));
     
     // Update active extensions in IPC
     writeFileSync(join(ipcDir, "active-extensions.json"), JSON.stringify(currentSelectedPaths, null, 2));
@@ -1155,6 +1198,8 @@ async function main(): Promise<void> {
 
   let selectedPaths: string[];
   let selectedResources: ResourceSelection = {};
+  let selectedMcpServers: Record<string, McpServerConfig> = {};
+  let effectiveProfileName: string | undefined = options.profile;
   let launchAllExtensions = false;
 
   if (options.minimal) {
@@ -1171,6 +1216,7 @@ async function main(): Promise<void> {
     // Launch with profile; legacy profiles retain Pi's default skill/prompt discovery.
     selectedPaths = getProfileExtensions(options.profile, config, discovered);
     selectedResources = getProfileResources(options.profile, config, discoveredResources);
+    selectedMcpServers = config.profiles[options.profile]?.mcpServers ?? {};
     console.log(chalk.green(`Launching with profile "${options.profile}" (${selectedPaths.length} extensions)`));
   } else if (options.select || (options.extensions.length === 0 && !options.minimal && !options.profile)) {
     // With no arguments, offer saved profiles first. --select (and commands
@@ -1181,13 +1227,17 @@ async function main(): Promise<void> {
       launchAllExtensions = true;
       selectedPaths = [];
     } else if (launchChoice && launchChoice !== "__CUSTOM__") {
+      effectiveProfileName = launchChoice;
       selectedPaths = getProfileExtensions(launchChoice, config, discovered);
       selectedResources = getProfileResources(launchChoice, config, discoveredResources);
+      selectedMcpServers = config.profiles[launchChoice]?.mcpServers ?? {};
       console.log(chalk.green(`Launching with profile "${launchChoice}" (${selectedPaths.length} extensions)`));
     } else {
       const selected = await runInteractiveResourceSelection(discoveredResources, config);
       selectedPaths = selected.extensions;
       selectedResources = { skills: selected.skills, prompts: selected.prompts };
+      selectedMcpServers = {};
+      effectiveProfileName = undefined;
       if (selectedPaths.length === 0 && selected.skills.length === 0 && selected.prompts.length === 0 && config.protectedExtensions.length === 0) {
         console.log(chalk.yellow("No extensions selected. Use --minimal or configure protected extensions."));
         process.exit(0);
@@ -1259,9 +1309,10 @@ async function main(): Promise<void> {
       discovered,
       selectedPaths,
       options.passthrough,
-      options.profile,
+      effectiveProfileName,
       initialNativeArgs,
       selectedResources,
+      selectedMcpServers,
     );
     printRelaunchCommand(process.argv.slice(2), ipcDir);
     process.exit(exitCode);

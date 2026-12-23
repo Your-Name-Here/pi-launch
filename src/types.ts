@@ -62,6 +62,8 @@ export interface DiscoveredResources {
   prompts: DiscoveredResource[];
 }
 
+export type McpServerConfig = Record<string, unknown>;
+
 export interface ResourceSelection {
   skills?: string[];
   prompts?: string[];
@@ -88,6 +90,8 @@ export interface LauncherOptions {
 export interface Profile extends ResourceSelection {
   name: string;
   extensions: string[];
+  /** Session-scoped MCP servers registered by the pi-launch companion. */
+  mcpServers?: Record<string, McpServerConfig>;
 }
 
 export interface LauncherConfig {
@@ -100,6 +104,7 @@ export interface LauncherConfig {
 export interface RestartRequest {
   type: "restart";
   extensions: string[];
+  mcpServers?: Record<string, McpServerConfig>;
   profileName?: string;
   sessionId: string;
   sessionFile: string;

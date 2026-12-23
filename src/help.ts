@@ -39,7 +39,8 @@ ${heading("Behavior")}
 
   Resource selections are independent. Selecting no skills or prompt templates explicitly
   disables discovery for that resource type. Legacy profiles without resource fields retain
-  Pi's normal discovery.
+  Pi's normal discovery. Profiles may also define session-scoped MCP servers under
+  mcpServers; these are registered by the companion without changing global mcp.json.
 
   At startup, pi-launch compares the installed Pi version with npm. New versions are
   reported with a changelog link. Set autoUpdate to true in config.json to enable Pi's
