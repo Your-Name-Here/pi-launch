@@ -10,7 +10,7 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 
 - **Resource Discovery**: Uses Pi's existing resource discovery mechanisms to find configured extensions, skills, and prompt templates
 - **Explicit Selection**: Select exactly which extensions to load using `--extension <identifier>` (repeatable)
-- **Independent Resource Selection**: Interactive selection independently filters extensions, skills, and prompt templates
+- **Independent Resource Selection**: Interactive selection filters extensions, skills, and prompt templates; resources that belong to a package whose extensions were all deselected are hidden and start disabled
 - **Default Interactive Behavior**: When no arguments are given, saved profiles appear as color-coded launch choices, with options to launch Pi with all extensions or open the custom resource builder
 - **In-session Switching**: Launcher-managed sessions load a companion extension; use `/extensions` to change active extensions and restart while resuming the same conversation
 - **Profiles**: Save and reuse named selections of extensions, skills, prompt templates, and session-scoped MCP servers
@@ -181,6 +181,7 @@ Run `pi-launch --select` (or `pi-launch` with arguments) to open the interactive
 - **Cancel**: Ctrl+C (exits without launching Pi)
 - **Protected extensions**: Shown with "protected" status, pre-checked and disabled
 - **Skills and prompts**: Each has its own selector; selecting none explicitly disables discovery for that type
+- **Package-linked resources are hidden with their extensions**: Skills and prompt templates that belong to a package whose extensions were all deselected are removed from their selection list, so Pi starts with them disabled (a notice names what was hidden). Auto-discovered skills from `~/.pi/agent/skills` and `~/.agents/skills` are never linked to extension packages and always remain selectable
 - **Backward compatibility**: Profiles without `skills` or `prompts` fields retain Pi's normal discovery
 
 ### Session-scoped MCP selection

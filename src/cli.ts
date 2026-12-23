@@ -19,6 +19,7 @@ import { checkbox, confirm, select } from "@inquirer/prompts";
 import { discoverMcpServers, generateSessionMcpConfig, loadConfig, saveConfig } from "./config.js";
 import { showHelp, showVersion } from "./help.js";
 import { discoverResources, resolvePiInstallation } from "./discovery.js";
+import { hideResourcesFromDeselectedPackages } from "./resource-filter.js";
 import { checkForPiUpdate } from "./update-check.js";
 import type {
   DiscoveredExtension,
@@ -690,13 +691,29 @@ async function runInteractiveResourceSelection(
   initialDisabledMcp: string[] = [],
 ): Promise<{ extensions: string[]; skills: string[]; prompts: string[]; disabledMcp: string[] }> {
   const extensions = await runInteractiveSelection(resources.extensions, config);
+
+  const skillsFilter = hideResourcesFromDeselectedPackages(resources.skills, resources.extensions, extensions);
   console.log(chalk.bold("\nSkill Selection"));
-  const skills = await selectResourcePaths("skills", resources.skills);
+  printHiddenResources("skill", skillsFilter.removed);
+  const skills = await selectResourcePaths("skills", skillsFilter.kept);
+
+  const promptsFilter = hideResourcesFromDeselectedPackages(resources.prompts, resources.extensions, extensions);
   console.log(chalk.bold("\nPrompt Template Selection"));
-  const prompts = await selectResourcePaths("prompt templates", resources.prompts);
+  printHiddenResources("prompt template", promptsFilter.removed);
+  const prompts = await selectResourcePaths("prompt templates", promptsFilter.kept);
 
   const disabledMcp = await selectMcpDisabled(mcpServerNames, initialDisabledMcp);
   return { extensions, skills, prompts, disabledMcp };
+}
+
+/**
+ * Print a notice for resources hidden because their package's extensions were
+ * all deselected; Pi starts with them disabled.
+ */
+function printHiddenResources(label: string, removed: DiscoveredResource[]): void {
+  if (removed.length === 0) return;
+  const names = removed.map((resource) => `${resource.identifier} ${chalk.gray(`[${resource.source}]`)}`).join(", ");
+  console.log(chalk.gray(`Hidden ${removed.length} ${label}${removed.length === 1 ? "" : "s"} from deselected extension packages (Pi starts with them disabled): ${names}\n`));
 }
 
 /**
