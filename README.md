@@ -11,7 +11,7 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 - **Resource Discovery**: Uses Pi's existing resource discovery mechanisms to find configured extensions, skills, and prompt templates
 - **Explicit Selection**: Select exactly which extensions to load using `--extension <identifier>` (repeatable)
 - **Independent Resource Selection**: Interactive selection independently filters extensions, skills, and prompt templates
-- **Default Interactive Behavior**: When no explicit selection or profile is given, the interactive selector opens automatically
+- **Default Interactive Behavior**: When no arguments are given, saved profiles appear as color-coded launch choices, with options to launch Pi with all extensions or open the custom resource builder
 - **In-session Switching**: Launcher-managed sessions load a companion extension; use `/extensions` to change active extensions and restart while resuming the same conversation
 - **Profiles**: Save and reuse named selections of extensions, skills, and prompt templates
 - **Protected Extensions**: Configure extensions that must always be loaded and cannot be deselected
@@ -53,7 +53,10 @@ pi-launch -e codex-usage --continue
 # Interactive selection for extensions, skills, and prompt templates
 pi-launch --select
 
-# Default behavior - opens interactive selector when no explicit selection/profile
+# Default behavior - choose a saved profile (color-coded) or build a custom session
+pi-launch
+
+# Arguments still open the custom resource builder
 pi-launch "analyze this code"
 
 # Launch with only protected extensions
@@ -168,7 +171,7 @@ Profiles persist across launcher invocations. Invalid profiles or unresolved ext
 
 ### Interactive Selection
 
-Run `pi-launch --select` (or just `pi-launch` with no explicit selection/profile) to open an interactive checkbox menu:
+Run `pi-launch --select` (or `pi-launch` with arguments) to open the interactive checkbox menus. Running `pi-launch` with no arguments first shows saved profiles as color-coded launch choices, followed by options to launch Pi with all extensions or build a custom session:
 
 - **Navigation**: ↑/↓ arrows
 - **Toggle**: Space bar
@@ -243,7 +246,7 @@ Tests cover:
 | M3-5 | Invalid profiles or unresolved extensions prevent launching | ✅ |
 | M3-6 | Cancelling an interactive operation leaves configuration unchanged | ✅ |
 | M3-7 | Existing launcher commands and Pi argument forwarding remain functional | ✅ |
-| M3-8 | Default behavior opens interactive selector when no explicit selection | ✅ |
+| M3-8 | Default behavior offers color-coded saved profiles before the custom selector | ✅ |
 
 ## Limitations
 

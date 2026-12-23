@@ -33,8 +33,9 @@ ${heading("Behavior")}
   selected extensions. Protected extensions are always included.
 
   ${option("--profile")} loads a saved profile. ${option("--select")} opens the resource selectors.
-  With no explicit selection or profile, the selector opens automatically for extensions,
-  skills, and prompt templates.
+  With no arguments, saved profiles are shown as color-coded launch choices before
+  options to launch Pi normally with all extensions or open the interactive
+  selector/custom resource builder. Commands with arguments open the builder directly.
 
   Resource selections are independent. Selecting no skills or prompt templates explicitly
   disables discovery for that resource type. Legacy profiles without resource fields retain

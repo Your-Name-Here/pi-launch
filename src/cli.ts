@@ -15,7 +15,7 @@ import type { SpawnOptions } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, readdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import chalk from "chalk";
-import { checkbox, confirm } from "@inquirer/prompts";
+import { checkbox, confirm, select } from "@inquirer/prompts";
 import { loadConfig, saveConfig } from "./config.js";
 import { showHelp, showVersion } from "./help.js";
 import { discoverResources, resolvePiInstallation } from "./discovery.js";
@@ -34,55 +34,165 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
  * Parse command-line arguments.
+ *
+ * Known pi-launch options are parsed; everything else (including Pi-native
+ * options like --provider, --model, --session, etc.) is returned as
+ * nativeArgs to be forwarded to Pi. An explicit `--` terminator forces all
+ * subsequent arguments into passthrough (prompt text).
  */
-function parseCliArgs(argv: string[]): LauncherOptions {
-  // node:util parseArgs does not support an optional string value. Rewrite bare
-  // protection flags to a sentinel so they can open an interactive selector.
-  const normalizedArgv = argv.map((arg, index) => {
-    if ((arg === "--protect" || arg === "--unprotect") && (!argv[index + 1] || argv[index + 1]!.startsWith("-"))) {
-      return `${arg}=__SELECT__`;
+function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] } {
+  // Known pi-launch options that consume a value
+  const valueOptions = new Set([
+    "-e", "--extension",
+    "--profile",
+    "--protect",
+    "--unprotect",
+    "--session-id",
+    "--create-profile",
+    "--edit-profile",
+    "--delete-profile",
+  ]);
+  // Known pi-launch boolean flags
+  const flagOptions = new Set([
+    "-l", "--list",
+    "-h", "--help",
+    "-v", "--version",
+    "-s", "--select",
+    "-m", "--minimal",
+    "--profiles",
+    "--no-extensions",
+  ]);
+  const allKnownOptions = new Set([...valueOptions, ...flagOptions]);
+
+  // Split at explicit `--` terminator
+  const passthroughSeparator = argv.indexOf("--");
+  const preTerminator = passthroughSeparator >= 0 ? argv.slice(0, passthroughSeparator) : argv;
+  const explicitPassthrough = passthroughSeparator >= 0 ? argv.slice(passthroughSeparator + 1) : [];
+
+  // Parse known pi-launch options from pre-terminator args
+  const extensions: string[] = [];
+  let profile: string | undefined;
+  let protect: string | undefined;
+  let unprotect: string | undefined;
+  let sessionId: string | undefined;
+  let createProfile: string | undefined;
+  let editProfile: string | undefined;
+  let deleteProfile: string | undefined;
+  const flags = {
+    list: false,
+    help: false,
+    version: false,
+    select: false,
+    minimal: false,
+    profiles: false,
+  };
+  const nativeArgs: string[] = [];
+
+  for (let i = 0; i < preTerminator.length; i++) {
+    const arg = preTerminator[i]!;
+
+    // Handle bare --protect/--unprotect sentinel
+    if ((arg === "--protect" || arg === "--unprotect") && (i + 1 >= preTerminator.length || preTerminator[i + 1]!.startsWith("-"))) {
+      if (arg === "--protect") protect = "__SELECT__";
+      else unprotect = "__SELECT__";
+      continue;
     }
-    return arg;
-  });
-  const { values, positionals } = parseArgs({
-    args: normalizedArgv,
-    options: {
-      list: { type: "boolean", short: "l" },
-      extension: { type: "string", short: "e", multiple: true },
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "v" },
-      select: { type: "boolean", short: "s" },
-      minimal: { type: "boolean", short: "m" },
-      profile: { type: "string" },
-      profiles: { type: "boolean" },
-      "create-profile": { type: "string" },
-      "edit-profile": { type: "string" },
-      "delete-profile": { type: "string" },
-      protect: { type: "string" },
-      unprotect: { type: "string" },
-      "session-id": { type: "string" },
-      "no-extensions": { type: "boolean" }, // Not used by launcher, passed through
-    },
-    allowPositionals: true,
-    strict: false, // Allow unknown options to be passed through
-  });
+
+    if (valueOptions.has(arg)) {
+      const value = preTerminator[i + 1];
+      if (value === undefined || value.startsWith("-")) {
+        console.error(chalk.red(`pi-launch: ${arg} requires a value`));
+        process.exit(1);
+      }
+      switch (arg) {
+        case "-e":
+        case "--extension":
+          extensions.push(value);
+          break;
+        case "--profile":
+          profile = value;
+          break;
+        case "--protect":
+          protect = value;
+          break;
+        case "--unprotect":
+          unprotect = value;
+          break;
+        case "--session-id":
+          sessionId = value;
+          break;
+        case "--create-profile":
+          createProfile = value;
+          break;
+        case "--edit-profile":
+          editProfile = value;
+          break;
+        case "--delete-profile":
+          deleteProfile = value;
+          break;
+      }
+      i++; // Skip the value
+      continue;
+    }
+
+    if (flagOptions.has(arg)) {
+      switch (arg) {
+        case "-l":
+        case "--list":
+          flags.list = true;
+          break;
+        case "-h":
+        case "--help":
+          flags.help = true;
+          break;
+        case "-v":
+        case "--version":
+          flags.version = true;
+          break;
+        case "-s":
+        case "--select":
+          flags.select = true;
+          break;
+        case "-m":
+        case "--minimal":
+          flags.minimal = true;
+          break;
+        case "--profiles":
+          flags.profiles = true;
+          break;
+        case "--no-extensions":
+          // Ignored by launcher, but known so it won't go to nativeArgs
+          break;
+      }
+      continue;
+    }
+
+    // Unknown option or positional - treat as native Pi argument
+    nativeArgs.push(arg);
+  }
+
+  // Combine explicit passthrough (after --) with any remaining positionals from nativeArgs
+  // If user used `--`, everything after it is literal prompt text.
+  // If no `--`, nativeArgs contains Pi options; we'll split them in buildPiArgs.
+  const passthrough = explicitPassthrough.length > 0 ? explicitPassthrough : [];
 
   return {
-    list: Boolean(values.list ?? false),
-    extensions: (values.extension ?? []) as string[],
-    help: Boolean(values.help ?? false),
-    version: Boolean(values.version ?? false),
-    select: Boolean(values.select ?? false),
-    minimal: Boolean(values.minimal ?? false),
-    profile: typeof values.profile === "string" ? values.profile : undefined,
-    profiles: Boolean(values.profiles ?? false),
-    "create-profile": typeof values["create-profile"] === "string" ? values["create-profile"] : undefined,
-    "edit-profile": typeof values["edit-profile"] === "string" ? values["edit-profile"] : undefined,
-    "delete-profile": typeof values["delete-profile"] === "string" ? values["delete-profile"] : undefined,
-    protect: typeof values.protect === "string" ? values.protect : undefined,
-    unprotect: typeof values.unprotect === "string" ? values.unprotect : undefined,
-    sessionId: typeof values["session-id"] === "string" ? values["session-id"] : undefined,
-    passthrough: positionals as string[],
+    list: flags.list,
+    extensions,
+    help: flags.help,
+    version: flags.version,
+    select: flags.select,
+    minimal: flags.minimal,
+    profile,
+    profiles: flags.profiles,
+    "create-profile": createProfile,
+    "edit-profile": editProfile,
+    "delete-profile": deleteProfile,
+    protect,
+    unprotect,
+    sessionId,
+    passthrough,
+    nativeArgs,
   };
 }
 
@@ -429,6 +539,40 @@ function getProfileResources(
 }
 
 /**
+ * Let users choose a saved profile before opening the custom session builder.
+ * The profile entries are intentionally color-coded so the launch choices are
+ * easy to scan in the terminal.
+ */
+async function selectLaunchProfile(config: LauncherConfig): Promise<string | undefined> {
+  const profileEntries = Object.entries(config.profiles).sort(([a], [b]) => a.localeCompare(b));
+  if (profileEntries.length === 0) return undefined;
+
+  try {
+    return await select({
+      message: "How would you like to launch Pi?",
+      choices: [
+        ...profileEntries.map(([name, profile]) => ({
+          name: chalk.cyan(`▶  ${name}`) + chalk.gray(`  (${profile.extensions.length} extensions)`),
+          value: name,
+        })),
+        {
+          name: chalk.green("▶  All extensions") + chalk.gray("  (launch Pi normally)"),
+          value: "__ALL__",
+        },
+        {
+          name: chalk.magenta("✎  Build a custom session") + chalk.gray("  (choose resources interactively)"),
+          value: "__CUSTOM__",
+        },
+      ],
+      pageSize: 20,
+    });
+  } catch {
+    console.log(chalk.yellow("Selection cancelled."));
+    process.exit(0);
+  }
+}
+
+/**
  * Run interactive extension selection.
  */
 async function runInteractiveSelection(
@@ -514,13 +658,38 @@ async function runInteractiveResourceSelection(
 /**
  * Build Pi arguments from selected resources.
  */
+// Pi options that consume a following value. Once a true positional prompt is
+// encountered, retain every remaining argument after Pi's option terminator so
+// prompt arguments stay literal (including arguments beginning with `-`).
+const PI_VALUE_OPTIONS = new Set([
+  "--api-key", "--base-url", "--model", "--mode", "--provider", "--session",
+  "--session-dir", "--session-id", "--system-prompt", "--thinking", "--theme",
+  "--extension", "-e", "--prompt", "-p",
+]);
+
+function splitPiPassthrough(args: string[]): { nativeArgs: string[]; promptArgs: string[] } {
+  const nativeArgs: string[] = [];
+  let index = 0;
+  while (index < args.length && args[index]!.startsWith("-")) {
+    const option = args[index]!;
+    nativeArgs.push(option);
+    index += 1;
+    if (PI_VALUE_OPTIONS.has(option) && index < args.length) {
+      nativeArgs.push(args[index]!);
+      index += 1;
+    }
+  }
+  return { nativeArgs, promptArgs: args.slice(index) };
+}
+
 function buildPiArgs(
   extensionPaths: string[],
   passthrough: string[],
   nativeArgs: string[] = [],
   resources: ResourceSelection = {},
 ): string[] {
-  const piArgs = ["--no-extensions", ...nativeArgs];
+  const splitPassthrough = splitPiPassthrough(passthrough);
+  const piArgs = ["--no-extensions", ...nativeArgs, ...splitPassthrough.nativeArgs];
   for (const extPath of extensionPaths) piArgs.push("-e", extPath);
   if (resources.skills) {
     piArgs.push("--no-skills");
@@ -530,7 +699,7 @@ function buildPiArgs(
     piArgs.push("--no-prompt-templates");
     for (const path of resources.prompts) piArgs.push("--prompt-template", path);
   }
-  piArgs.push("--", ...passthrough);
+  piArgs.push("--", ...splitPassthrough.promptArgs);
   return piArgs;
 }
 
@@ -986,6 +1155,7 @@ async function main(): Promise<void> {
 
   let selectedPaths: string[];
   let selectedResources: ResourceSelection = {};
+  let launchAllExtensions = false;
 
   if (options.minimal) {
     // Minimal mode: only protected extensions
@@ -1003,13 +1173,25 @@ async function main(): Promise<void> {
     selectedResources = getProfileResources(options.profile, config, discoveredResources);
     console.log(chalk.green(`Launching with profile "${options.profile}" (${selectedPaths.length} extensions)`));
   } else if (options.select || (options.extensions.length === 0 && !options.minimal && !options.profile)) {
-    // Interactive selection mode (default when no explicit selection/profile)
-    const selected = await runInteractiveResourceSelection(discoveredResources, config);
-    selectedPaths = selected.extensions;
-    selectedResources = { skills: selected.skills, prompts: selected.prompts };
-    if (selectedPaths.length === 0 && selected.skills.length === 0 && selected.prompts.length === 0 && config.protectedExtensions.length === 0) {
-      console.log(chalk.yellow("No extensions selected. Use --minimal or configure protected extensions."));
-      process.exit(0);
+    // With no arguments, offer saved profiles first. --select (and commands
+    // with passthrough arguments) continue to open the resource builder.
+    const noArguments = process.argv.length === 2;
+    const launchChoice = noArguments ? await selectLaunchProfile(config) : undefined;
+    if (launchChoice === "__ALL__") {
+      launchAllExtensions = true;
+      selectedPaths = [];
+    } else if (launchChoice && launchChoice !== "__CUSTOM__") {
+      selectedPaths = getProfileExtensions(launchChoice, config, discovered);
+      selectedResources = getProfileResources(launchChoice, config, discoveredResources);
+      console.log(chalk.green(`Launching with profile "${launchChoice}" (${selectedPaths.length} extensions)`));
+    } else {
+      const selected = await runInteractiveResourceSelection(discoveredResources, config);
+      selectedPaths = selected.extensions;
+      selectedResources = { skills: selected.skills, prompts: selected.prompts };
+      if (selectedPaths.length === 0 && selected.skills.length === 0 && selected.prompts.length === 0 && config.protectedExtensions.length === 0) {
+        console.log(chalk.yellow("No extensions selected. Use --minimal or configure protected extensions."));
+        process.exit(0);
+      }
     }
   } else if (options.extensions.length > 0) {
     // Explicit extension selection from command line
@@ -1040,9 +1222,34 @@ async function main(): Promise<void> {
     return;
   }
 
+  // "All extensions" means launch Pi directly, preserving its normal discovery
+  // and startup behavior rather than applying pi-launch's resource filters.
+  if (launchAllExtensions) {
+    const splitPassthrough = splitPiPassthrough(options.passthrough);
+    const piArgs = [
+      ...(options.nativeArgs ?? []),
+      ...(options.sessionId ? ["--session-id", options.sessionId] : []),
+      ...splitPassthrough.nativeArgs,
+    ];
+    if (splitPassthrough.promptArgs.length > 0) piArgs.push("--", ...splitPassthrough.promptArgs);
+    const result = spawn(process.execPath, [cliPath, ...piArgs], {
+      stdio: "inherit",
+      env: { ...process.env },
+    });
+    result.on("exit", (code) => process.exit(code ?? 0));
+    result.on("error", (err) => {
+      console.error(chalk.red(`Failed to launch Pi: ${err}`));
+      process.exit(1);
+    });
+    return;
+  }
+
   // Create a unique IPC directory for this launcher session
   const ipcDir = join(tmpdir(), `pi-launch-ipc-${process.pid}-${Date.now()}`);
   
+  // Combine session-id with other native Pi arguments parsed from command line
+  const initialNativeArgs = [...(options.nativeArgs ?? []), ...(options.sessionId ? ["--session-id", options.sessionId] : [])];
+
   try {
     const exitCode = await launchPiManaged(
       cliPath,
@@ -1053,7 +1260,7 @@ async function main(): Promise<void> {
       selectedPaths,
       options.passthrough,
       options.profile,
-      options.sessionId ? ["--session-id", options.sessionId] : [],
+      initialNativeArgs,
       selectedResources,
     );
     printRelaunchCommand(process.argv.slice(2), ipcDir);
