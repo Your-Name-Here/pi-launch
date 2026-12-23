@@ -17,6 +17,7 @@ ${heading("Options")}
   ${option("-l, --list")}                  List discovered extensions, skills, and prompt templates
   ${option("-e, --extension")} ${value("<id>")}        Select an extension to load ${comment("(repeatable)")}
   ${option("-s, --select")}                Select extensions, skills, and prompt templates
+      ${option("--tui, --TUI")}            Open the full-screen session builder (TTY required)
   ${option("-m, --minimal")}               Launch with only protected extensions
       ${option("--profile")} ${value("<name>")}        Launch using a saved profile
       ${option("--profiles")}              List available profiles
@@ -33,14 +34,19 @@ ${heading("Behavior")}
   selected extensions. Protected extensions are always included.
 
   ${option("--profile")} loads a saved profile. ${option("--select")} opens the resource selectors.
+  ${option("--tui")} (alias ${option("--TUI")}) replaces ${option("--select")} for a custom session.
+  It cannot be combined with another launcher mode. Pi arguments are forwarded;
+  arguments after ${option("--")} remain literal. The dashboard can set a session name, select
+  how to open the session, and enable tool search. Explicit Pi options take precedence.
   With no arguments, saved profiles are shown as color-coded launch choices before
   options to launch Pi normally with all extensions or open the interactive
   selector/custom resource builder. Commands with arguments open the builder directly.
 
   Resource selections are independent. Selecting no skills or prompt templates explicitly
   disables discovery for that resource type. Legacy profiles without resource fields retain
-  Pi's normal discovery. Profiles may also define session-scoped MCP servers under
-  mcpServers; these are registered by the companion without changing global mcp.json.
+  Pi's normal discovery. Managed launches use Pi's normal agent directory, settings,
+  and MCP configuration. Legacy profile MCP overrides are not applied. Pass Pi's
+  ${option("--no-mcp")} to disable MCP for a run.
 
   At startup, pi-launch compares the installed Pi version with npm. New versions are
   reported with a changelog link. Set autoUpdate to true in config.json to enable Pi's

@@ -5,7 +5,7 @@ export interface SettingsManagerType {
 
 export interface SettingsManagerConstructor {
   new (...args: unknown[]): SettingsManagerType;
-  create(cwd: string, agentDir?: string): SettingsManagerType;
+  create(cwd: string, agentDir?: string, options?: { projectTrusted?: boolean }): SettingsManagerType;
 }
 
 export interface PackageManagerType {
@@ -60,6 +60,8 @@ export interface DiscoveredResources {
   extensions: DiscoveredExtension[];
   skills: DiscoveredResource[];
   prompts: DiscoveredResource[];
+  builtinMcpEnabled: boolean;
+  builtinToolSearchEnabled: boolean;
 }
 
 export type McpServerConfig = Record<string, unknown>;
@@ -69,12 +71,19 @@ export interface ResourceSelection {
   prompts?: string[];
 }
 
+export interface CustomSessionSelection {
+  extensions: string[];
+  skills: string[];
+  prompts: string[];
+}
+
 export interface LauncherOptions {
   list: boolean;
   extensions: string[];
   help: boolean;
   version: boolean;
   select: boolean;
+  tui: boolean;
   minimal: boolean;
   profile: string | undefined;
   profiles: boolean;
@@ -84,16 +93,14 @@ export interface LauncherOptions {
   protect: string | undefined;
   unprotect: string | undefined;
   sessionId: string | undefined;
-  mcpDisabled: string[];
   passthrough: string[];
 }
 
 export interface Profile extends ResourceSelection {
   name: string;
   extensions: string[];
-  /** Session-scoped MCP servers registered by the pi-launch companion. */
+  /** Legacy MCP settings retained in existing profiles, but no longer applied. */
   mcpServers?: Record<string, McpServerConfig>;
-  /** MCP servers disabled for this profile/session. These servers from the global or project mcp.json will be excluded. */
   disabledMcp?: string[];
 }
 
@@ -107,13 +114,10 @@ export interface LauncherConfig {
 export interface RestartRequest {
   type: "restart";
   extensions: string[];
-  mcpServers?: Record<string, McpServerConfig>;
   profileName?: string;
   sessionId: string;
   sessionFile: string;
   sessionDir: string;
   cwd: string;
   passthroughArgs: string[];
-  disabledMcp?: string[];
-  mcpOverride?: boolean;
 }

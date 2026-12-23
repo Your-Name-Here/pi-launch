@@ -6,9 +6,16 @@ import type { DiscoveredExtension, DiscoveredResource, DiscoveredResources, Pack
 
 const require = createRequire(import.meta.url);
 
-export function resolvePiInstallation(): { cliPath: string; agentDir: string; installRoot: string } {
-  const agentDir = resolve(process.env.USERPROFILE || process.env.HOME || ".", ".pi", "agent");
-  const installRoot = join(agentDir, "install");
+const home = () => process.env.USERPROFILE || process.env.HOME || ".";
+
+export function resolveAgentDirectory(override = process.env.PI_CODING_AGENT_DIR): string {
+  if (!override) return resolve(home(), ".pi", "agent");
+  if (override === "~") return resolve(home());
+  return /^~[\\/]/.test(override) ? resolve(home(), override.slice(2)) : resolve(override);
+}
+
+export function resolvePiInstallation(): { cliPath: string; installRoot: string } {
+  const installRoot = resolve(home(), ".pi", "agent", "install");
   const currentFile = join(installRoot, "current-version");
   if (!existsSync(currentFile)) throw new Error(`Pi installation not found: ${currentFile} does not exist`);
 
@@ -22,14 +29,19 @@ export function resolvePiInstallation(): { cliPath: string; agentDir: string; in
   if (!binPath) throw new Error("Pi does not declare a 'pi' bin entry");
   const cliPath = resolve(packageDir, binPath);
   if (!existsSync(cliPath)) throw new Error(`Pi CLI not found at ${cliPath}`);
-  return { cliPath, agentDir, installRoot };
+  return { cliPath, installRoot };
 }
 
-async function loadPiSdk(): Promise<{ SettingsManager: SettingsManagerConstructor; DefaultPackageManager: new (...args: unknown[]) => PackageManagerType }> {
-  const { cliPath, agentDir } = resolvePiInstallation();
+async function loadPiSdk(): Promise<{
+  SettingsManager: SettingsManagerConstructor;
+  DefaultPackageManager: new (...args: unknown[]) => PackageManagerType;
+  ProjectTrustStore?: new (agentDir: string) => { get(cwd: string): boolean | null };
+  hasTrustRequiringProjectResources?: (cwd: string) => boolean;
+}> {
+  const { cliPath } = resolvePiInstallation();
   const indexPath = join(dirname(dirname(cliPath)), "index.js");
   const piModule = await import(pathToFileURL(indexPath).href);
-  return { SettingsManager: piModule.SettingsManager, DefaultPackageManager: piModule.DefaultPackageManager };
+  return piModule;
 }
 
 function mapResources(resources: ResolvedResource[], kind: "extension" | "skill" | "prompt"): DiscoveredResource[] {
@@ -46,13 +58,22 @@ function mapResources(resources: ResolvedResource[], kind: "extension" | "skill"
   }));
 }
 
-export async function discoverResources(cwd: string, agentDir: string): Promise<DiscoveredResources> {
-  const { SettingsManager, DefaultPackageManager } = await loadPiSdk();
-  const settingsManager = SettingsManager.create(cwd, agentDir);
-  const packageManager = new DefaultPackageManager({ cwd, agentDir, settingsManager });
+export async function discoverResources(cwd: string, agentDir: string, projectTrustOverride?: boolean): Promise<DiscoveredResources> {
+  const { SettingsManager, DefaultPackageManager, ProjectTrustStore, hasTrustRequiringProjectResources } = await loadPiSdk();
+  const storedTrust = ProjectTrustStore ? new ProjectTrustStore(agentDir).get(cwd) : undefined;
+  const projectTrust = projectTrustOverride ?? storedTrust;
+  const trustPending = projectTrust == null && !!hasTrustRequiringProjectResources?.(cwd);
+  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: projectTrust ?? !trustPending });
+  const builtinExtensions = ["mcp", "tool-search"];
+  const packageManager = new DefaultPackageManager({ cwd, agentDir, settingsManager, builtinExtensions });
   const resolved = await packageManager.resolve();
+  const builtinPaths = new Set(builtinExtensions.map((name) => `builtin:${name}`));
+  // Don't override a project's built-in disable if Pi may approve that project at startup.
+  const builtinEnabled = (path: string) => !trustPending && resolved.extensions.some((resource) => resource.path === path && resource.enabled);
   return {
-    extensions: mapResources(resolved.extensions, "extension"),
+    extensions: mapResources(resolved.extensions.filter((resource) => !builtinPaths.has(resource.path)), "extension"),
+    builtinMcpEnabled: builtinEnabled("builtin:mcp"),
+    builtinToolSearchEnabled: builtinEnabled("builtin:tool-search"),
     skills: mapResources(resolved.skills, "skill"),
     prompts: mapResources(resolved.prompts, "prompt"),
   };

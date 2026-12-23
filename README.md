@@ -13,7 +13,7 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 - **Independent Resource Selection**: Interactive selection filters extensions, skills, and prompt templates; resources that belong to a package whose extensions were all deselected are hidden and start disabled
 - **Default Interactive Behavior**: When no arguments are given, saved profiles appear as color-coded launch choices, with options to launch Pi with all extensions or open the custom resource builder
 - **In-session Switching**: Launcher-managed sessions load a companion extension; use `/extensions` to change active extensions and restart while resuming the same conversation
-- **Profiles**: Save and reuse named selections of extensions, skills, prompt templates, and session-scoped MCP servers
+- **Profiles**: Save and reuse named selections of extensions, skills, and prompt templates
 - **Protected Extensions**: Configure extensions that must always be loaded and cannot be deselected
 - **Minimal Mode**: Launch with only protected extensions using `--minimal`
 - **Filtered Launch**: Filtered resource types use Pi's `--no-*` flags and repeatable resource flags; legacy profiles retain Pi's default discovery
@@ -21,7 +21,7 @@ Pi 1.9.1 does not expose a public API for session-scoped extension unloading. Th
 - **Cross-platform**: Works on Windows CMD and Linux
 - **Version Check**: Compares installed Pi with the latest npm version at startup and reports updates with a changelog link
 - **Optional Auto-Update**: Pi self-updating is disabled by default and can be enabled with `autoUpdate: true`
-- **Session MCP Isolation**: Selectively enable global/project MCP servers without modifying either source `mcp.json`
+- **Normal Pi Configuration**: Managed launches reuse Pi’s agent directory and let Pi handle its own settings, packages, sessions, and MCP configuration
 - **Preserves Behavior**: Working directory, environment, terminal interaction, and process exit codes are preserved
 
 ## Installation
@@ -51,8 +51,8 @@ pi-launch -e npm:pi-subagents
 # Resume a session with a different extension selection
 pi-launch -e codex-usage --continue
 
-# Interactive selection for extensions, skills, and prompt templates
-pi-launch --select
+# Opt in to the full-screen session builder
+pi-launch --tui
 
 # Default behavior - choose a saved profile (color-coded) or build a custom session
 pi-launch
@@ -82,6 +82,7 @@ pi-launch --profile work --continue         # Resume session with profile
 | `--list` | `-l` | List discovered extensions, skills, and prompt templates |
 | `--extension <id>` | `-e` | Select an extension to load (repeatable); skills and prompts are selected interactively or through profiles |
 | `--select` | `-s` | Open interactive resource selection menus |
+| `--tui`, `--TUI` | | Open the full-screen session builder directly (requires TTY input and output) |
 | `--minimal` | `-m` | Launch with only protected extensions |
 | `--profile <name>` | | Launch using a saved profile (no short option - conflicts with Pi's `-p`) |
 | `--profiles` | | List available profiles |
@@ -184,26 +185,23 @@ Run `pi-launch --select` (or `pi-launch` with arguments) to open the interactive
 - **Package-linked resources are hidden with their extensions**: Skills and prompt templates that belong to a package whose extensions were all deselected are removed from their selection list, so Pi starts with them disabled (a notice names what was hidden). Auto-discovered skills from `~/.pi/agent/skills` and `~/.agents/skills` are never linked to extension packages and always remain selectable
 - **Backward compatibility**: Profiles without `skills` or `prompts` fields retain Pi's normal discovery
 
-### Session-scoped MCP selection
+### Full-screen session builder (opt-in)
 
-Custom sessions and profiles discover MCP servers from both `~/.pi/agent/mcp.json` and
-`.pi/mcp.json`. The selector checks every discovered server by default and stores only
-unchecked names in the profile's `disabledMcp` field:
+Run `pi-launch --tui` (or `pi-launch --TUI`) instead of `pi-launch --select` to open the Blessed dashboard. It shows extensions, skills, and prompt templates with live counts and a preview of what will load. Without either flag, the launcher uses the Inquirer menus.
 
-```json
-{
-  "name": "work",
-  "extensions": [],
-  "disabledMcp": ["jira"]
-}
-```
+Use ↑/↓ to move, Space to toggle or edit, Tab/Shift+Tab to switch panels, and `r` to reset. Enter launches Pi; when editing a text field, Enter saves the field without launching. `q`, Esc, or Ctrl+C cancels the builder when you’re not editing. Protected extensions remain enabled, and the same package filtering applies to skills and prompts.
 
-Pi-launch writes a temporary agent directory containing the selected MCP subset, while
-copying normal settings, models, and credentials. It starts Pi with project trust disabled
-for that process, so the original project and global `mcp.json` files are never modified
-or loaded in addition to the session config. The selection is preserved across `/extensions`
-restarts and in the printed relaunch command. Legacy profiles without `disabledMcp` keep
-all discovered servers enabled.
+In **Launch Options**, **In-memory session** is a separate toggle at the top. Turn it on with Space to start an unsaved session (`--no-session`); it temporarily disables resume options. When it’s off (the default), Space on **Session** cycles through New, Continue latest (`--continue`), Pick a session in Pi (`--resume`), and Open by existing ID (`--session`). The **Name** field sets Pi’s session display name (`--name`). **Tool search** is off by default; turn it on to add `--tools +tool_search` when Pi’s built-in tool search is available. Explicit session, name, or tool arguments lock their corresponding controls so the builder can’t overwrite them. Leaving the panel untouched adds no flags.
+
+`--tui` requires an interactive terminal and cannot be combined with another launcher mode (such as `--select`, `--profile`, `--minimal`, or `-e`). Pi options (including `--tui-mode`) can still be passed before `--`, and arguments after `--` are forwarded literally. For example: `pi-launch --tui --model my-model -- "Review these changes"`.
+
+### Pi configuration and MCP
+
+Managed launches and `/extensions` restarts use Pi’s normal agent directory, installed packages, and project trust rules. The launcher keeps a temporary directory only for communication with its companion extension; it does not copy the agent configuration or credentials.
+
+Pi reads its own MCP configuration. Managed launches keep the built-in MCP extension when Pi’s resource settings enable it. If project trust has not been decided yet, the launcher does not force MCP on; select from project resources after establishing trust or explicitly pass Pi’s `--approve` for a trusted project.
+
+The launcher no longer applies legacy profile fields `disabledMcp` and `mcpServers`, and rejects `--mcp-disabled` rather than silently ignoring it. To disable all MCP for a run, pass Pi’s `--no-mcp` before `--`.
 
 ## How It Works
 

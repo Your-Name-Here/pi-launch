@@ -12,16 +12,18 @@ import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import type { SpawnOptions } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, readdirSync, copyFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, readdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import chalk from "chalk";
 import { checkbox, confirm, select } from "@inquirer/prompts";
-import { discoverMcpServers, generateSessionMcpConfig, getUserConfigPath, loadConfig, loadConfigWithSource, saveConfig } from "./config.js";
+import { getUserConfigPath, loadConfig, loadConfigWithSource, saveConfig } from "./config.js";
 import { showHelp, showVersion } from "./help.js";
-import { discoverResources, resolvePiInstallation } from "./discovery.js";
+import { PI_VALUE_OPTIONS, readDashboardLocks } from "./launch-options.js";
+import { discoverResources, resolveAgentDirectory, resolvePiInstallation } from "./discovery.js";
 import { hideResourcesFromDeselectedPackages } from "./resource-filter.js";
 import { checkForPiUpdate } from "./update-check.js";
 import type {
+  CustomSessionSelection,
   DiscoveredExtension,
   DiscoveredResource,
   DiscoveredResources,
@@ -30,10 +32,10 @@ import type {
   Profile,
   RestartRequest,
   ResourceSelection,
-  McpServerConfig,
 } from "./types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const TUI_FLAGS = new Set(["--tui", "--TUI"]);
 
 /**
  * Parse command-line arguments.
@@ -51,7 +53,6 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
     "--protect",
     "--unprotect",
     "--session-id",
-    "--mcp-disabled",
     "--create-profile",
     "--edit-profile",
     "--delete-profile",
@@ -79,7 +80,6 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
   let protect: string | undefined;
   let unprotect: string | undefined;
   let sessionId: string | undefined;
-  let mcpDisabled: string[] = [];
   let createProfile: string | undefined;
   let editProfile: string | undefined;
   let deleteProfile: string | undefined;
@@ -88,6 +88,7 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
     help: false,
     version: false,
     select: false,
+    tui: false,
     minimal: false,
     profiles: false,
   };
@@ -95,6 +96,9 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
 
   for (let i = 0; i < preTerminator.length; i++) {
     const arg = preTerminator[i]!;
+    if (arg === "--mcp-disabled" || arg.startsWith("--mcp-disabled=")) {
+      throw new Error("--mcp-disabled is no longer supported. Use Pi's normal MCP settings or pass --no-mcp to disable MCP for this run.");
+    }
 
     // Handle bare --protect/--unprotect sentinel
     if ((arg === "--protect" || arg === "--unprotect") && (i + 1 >= preTerminator.length || preTerminator[i + 1]!.startsWith("-"))) {
@@ -126,9 +130,6 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
         case "--session-id":
           sessionId = value;
           break;
-        case "--mcp-disabled":
-          mcpDisabled = value.split(",").map((name) => name.trim()).filter(Boolean);
-          break;
         case "--create-profile":
           createProfile = value;
           break;
@@ -140,6 +141,11 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
           break;
       }
       i++; // Skip the value
+      continue;
+    }
+
+    if (TUI_FLAGS.has(arg)) {
+      flags.tui = true;
       continue;
     }
 
@@ -190,6 +196,7 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
     help: flags.help,
     version: flags.version,
     select: flags.select,
+    tui: flags.tui,
     minimal: flags.minimal,
     profile,
     profiles: flags.profiles,
@@ -199,7 +206,6 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
     protect,
     unprotect,
     sessionId,
-    mcpDisabled,
     passthrough,
     nativeArgs,
   };
@@ -377,8 +383,7 @@ function listProfiles(config: LauncherConfig, discovered: DiscoveredExtension[])
     }
     if (profile.skills !== undefined) console.log(`    ${chalk.magenta("skills")} (${profile.skills.length})`);
     if (profile.prompts !== undefined) console.log(`    ${chalk.magenta("prompts")} (${profile.prompts.length})`);
-    if (profile.mcpServers !== undefined) console.log(`    ${chalk.magenta("mcp servers")} (${Object.keys(profile.mcpServers).length})`);
-    if (Array.isArray(profile.disabledMcp)) console.log(`    ${chalk.magenta("mcp disabled")} (${profile.disabledMcp.length})`);
+    if (hasLegacyMcpSettings(profile)) console.log(chalk.yellow("    Legacy MCP overrides are no longer applied."));
     console.log();
   }
 }
@@ -391,7 +396,6 @@ async function createProfile(
   config: LauncherConfig,
   discovered: DiscoveredExtension[],
   resources: DiscoveredResources,
-  mcpServerNames: string[] = [],
 ): Promise<void> {
   if (config.profiles[name]) {
     console.error(chalk.red(`Profile "${name}" already exists.`));
@@ -401,7 +405,7 @@ async function createProfile(
   console.log(chalk.bold(`\nCreating profile "${name}"`));
   console.log(chalk.gray("Select extensions, skills, and prompt templates for this profile (protected extensions will be added automatically)\n"));
 
-  const selected = await runInteractiveResourceSelection(resources, config, mcpServerNames);
+  const selected = await runInteractiveResourceSelection(resources, config);
   const selectedPaths = selected.extensions;
   
   // Filter out protected extensions from the profile (they're added automatically at launch)
@@ -416,7 +420,6 @@ async function createProfile(
     extensions: profileExtensions,
     skills: selected.skills,
     prompts: selected.prompts,
-    disabledMcp: selected.disabledMcp,
   };
   
   saveConfig(config);
@@ -432,7 +435,6 @@ async function editProfile(
   config: LauncherConfig,
   discovered: DiscoveredExtension[],
   resources: DiscoveredResources,
-  mcpServerNames: string[] = [],
 ): Promise<void> {
   const profile = config.profiles[name];
   if (!profile) {
@@ -452,7 +454,7 @@ async function editProfile(
   }
   console.log();
 
-  const selected = await runInteractiveResourceSelection(resources, config, mcpServerNames, getProfileDisabledMcp(profile));
+  const selected = await runInteractiveResourceSelection(resources, config);
   const selectedPaths = selected.extensions;
   
   // Filter out protected extensions from the profile
@@ -465,7 +467,6 @@ async function editProfile(
   profile.extensions = profileExtensions;
   profile.skills = selected.skills;
   profile.prompts = selected.prompts;
-  profile.disabledMcp = selected.disabledMcp;
   saveConfig(config);
   console.log(chalk.green(`\nProfile "${name}" updated with ${profileExtensions.length} extension(s).`));
 }
@@ -530,8 +531,14 @@ function getProfileExtensions(
   return [...new Set([...profile.extensions, ...protectedPaths])];
 }
 
-function getProfileDisabledMcp(profile: Profile | undefined): string[] {
-  return profile && Array.isArray(profile.disabledMcp) ? profile.disabledMcp : [];
+function hasLegacyMcpSettings(profile: Profile | undefined): boolean {
+  return !!(profile?.disabledMcp?.length || Object.keys(profile?.mcpServers ?? {}).length);
+}
+
+function warnLegacyMcpSettings(profile: Profile | undefined): void {
+  if (hasLegacyMcpSettings(profile)) {
+    console.warn(chalk.yellow("This profile's legacy MCP overrides are no longer applied. Pi uses its normal MCP settings; use --no-mcp to disable MCP for this run."));
+  }
 }
 
 function getProfileResources(
@@ -662,34 +669,10 @@ async function selectResourcePaths(label: string, resources: DiscoveredResource[
   });
 }
 
-async function selectMcpDisabled(serverNames: string[], initialDisabled: string[] = []): Promise<string[]> {
-  if (serverNames.length === 0) return [];
-  console.log(chalk.bold("\nMCP Server Selection"));
-  console.log(chalk.gray("All discovered MCP servers start enabled; unchecked servers are disabled for this session.\n"));
-  try {
-    const enabled = await checkbox({
-      message: "Select MCP servers to load:",
-      choices: serverNames.map((name) => ({
-        name,
-        value: name,
-        checked: !initialDisabled.includes(name),
-      })),
-      pageSize: 20,
-    });
-    const enabledSet = new Set(enabled);
-    return serverNames.filter((name) => !enabledSet.has(name));
-  } catch {
-    console.log(chalk.yellow("Selection cancelled."));
-    process.exit(0);
-  }
-}
-
 async function runInteractiveResourceSelection(
   resources: DiscoveredResources,
   config: LauncherConfig,
-  mcpServerNames: string[] = [],
-  initialDisabledMcp: string[] = [],
-): Promise<{ extensions: string[]; skills: string[]; prompts: string[]; disabledMcp: string[] }> {
+): Promise<CustomSessionSelection> {
   const extensions = await runInteractiveSelection(resources.extensions, config);
 
   const skillsFilter = hideResourcesFromDeselectedPackages(resources.skills, resources.extensions, extensions);
@@ -702,8 +685,7 @@ async function runInteractiveResourceSelection(
   printHiddenResources("prompt template", promptsFilter.removed);
   const prompts = await selectResourcePaths("prompt templates", promptsFilter.kept);
 
-  const disabledMcp = await selectMcpDisabled(mcpServerNames, initialDisabledMcp);
-  return { extensions, skills, prompts, disabledMcp };
+  return { extensions, skills, prompts };
 }
 
 /**
@@ -722,23 +704,22 @@ function printHiddenResources(label: string, removed: DiscoveredResource[]): voi
 // Pi options that consume a following value. Once a true positional prompt is
 // encountered, retain every remaining argument after Pi's option terminator so
 // prompt arguments stay literal (including arguments beginning with `-`).
-const PI_VALUE_OPTIONS = new Set([
-  "--api-key", "--base-url", "--model", "--mode", "--provider", "--session",
+const LEGACY_PI_VALUE_OPTIONS = new Set([
+  "--agent-dir", "--api-key", "--base-url", "--model", "--mode", "--provider", "--session",
   "--session-dir", "--session-id", "--system-prompt", "--thinking", "--theme",
   "--extension", "-e", "--prompt", "-p",
 ]);
 
 function stripRestartSessionArgs(args: string[]): string[] {
-  const sessionOptions = new Set(["--continue", "-c", "--resume", "-r", "--session", "--session-id"]);
-  const valueOptions = new Set(["--session", "--session-id"]);
+  const sessionFlags = new Set(["--continue", "-c", "--resume", "-r"]);
+  const sessionValues = new Set(["--session", "--session-id", "--fork", "--name", "-n"]);
   const result: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    if (sessionOptions.has(arg)) {
-      if (valueOptions.has(arg)) index += 1;
-      continue;
-    }
+    if (sessionFlags.has(arg)) continue;
+    if (sessionValues.has(arg)) { index += 1; continue; }
     result.push(arg);
+    if (arg !== "-p" && PI_VALUE_OPTIONS.has(arg) && index + 1 < args.length) result.push(args[++index]!);
   }
   return result;
 }
@@ -756,7 +737,7 @@ function splitPiPassthrough(args: string[]): { nativeArgs: string[]; promptArgs:
     const option = args[index]!;
     nativeArgs.push(option);
     index += 1;
-    if (PI_VALUE_OPTIONS.has(option) && index < args.length) {
+    if (LEGACY_PI_VALUE_OPTIONS.has(option) && index < args.length) {
       nativeArgs.push(args[index]!);
       index += 1;
     }
@@ -769,8 +750,11 @@ function buildPiArgs(
   passthrough: string[],
   nativeArgs: string[] = [],
   resources: ResourceSelection = {},
+  literalPassthrough = false,
 ): string[] {
-  const splitPassthrough = splitPiPassthrough(passthrough);
+  const splitPassthrough = literalPassthrough
+    ? { nativeArgs: [], promptArgs: passthrough }
+    : splitPiPassthrough(passthrough);
   const piArgs = ["--no-extensions", ...nativeArgs, ...splitPassthrough.nativeArgs];
   for (const extPath of extensionPaths) piArgs.push("-e", extPath);
   if (resources.skills) {
@@ -786,43 +770,6 @@ function buildPiArgs(
 }
 
 /**
- * Create an isolated Pi agent directory for this launcher session. It contains
- * copies of the user's normal settings/credentials/models and only the selected
- * MCP config, so Pi cannot also load the project's original .pi/mcp.json.
- */
-function getDefaultPiSessionDir(cwd: string, agentDir: string): string {
-  const safePath = `--${resolve(cwd).replace(/^[\\/]/, "").replace(/[\\/:]/g, "-")}--`;
-  return join(resolve(agentDir), "sessions", safePath);
-}
-
-function getRequestedSessionDir(nativeArgs: string[], cwd: string, agentDir: string): string {
-  const index = nativeArgs.findIndex((arg) => arg === "--session-dir");
-  if (index >= 0 && nativeArgs[index + 1]) return resolve(nativeArgs[index + 1]!);
-  try {
-    const settings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as { sessionDir?: unknown };
-    if (typeof settings.sessionDir === "string" && settings.sessionDir.length > 0) return resolve(settings.sessionDir);
-  } catch { /* use Pi's default */ }
-  return getDefaultPiSessionDir(cwd, agentDir);
-}
-
-function setupSessionAgentDir(
-  sourceAgentDir: string,
-  sessionAgentDir: string,
-  mcpServers: Record<string, McpServerConfig>,
-  disabledMcp: string[],
-): void {
-  mkdirSync(sessionAgentDir, { recursive: true });
-  for (const file of [
-    "settings.json", "auth.json", "models.json", "mcp-auth.json", "keybindings.json",
-    "AGENTS.md", "CLAUDE.md", "SYSTEM.md", "APPEND_SYSTEM.md",
-  ]) {
-    const source = join(sourceAgentDir, file);
-    if (existsSync(source)) copyFileSync(source, join(sessionAgentDir, file));
-  }
-  writeFileSync(join(sessionAgentDir, "mcp.json"), JSON.stringify(generateSessionMcpConfig(mcpServers, disabledMcp), null, 2));
-}
-
-/**
  * Create IPC directory and write initial configuration.
  */
 function setupIpcDirectory(
@@ -831,15 +778,15 @@ function setupIpcDirectory(
   discovered: DiscoveredExtension[],
   selectedPaths: string[],
   passthroughArgs: string[],
-  mcpServers: Record<string, McpServerConfig> = {},
-  disabledMcp: string[] = [],
 ): void {
   mkdirSync(ipcDir, { recursive: true });
   
   // Write config for the companion extension
   const companionConfig = {
     protectedExtensions: config.protectedExtensions,
-    profiles: config.profiles,
+    profiles: Object.fromEntries(Object.entries(config.profiles).flatMap(([name, profile]) =>
+      Array.isArray(profile?.extensions) ? [[name, { extensions: profile.extensions }]] : [],
+    )),
   };
   writeFileSync(join(ipcDir, "config.json"), JSON.stringify(companionConfig, null, 2));
   
@@ -856,8 +803,6 @@ function setupIpcDirectory(
   
   // Write passthrough args
   writeFileSync(join(ipcDir, "passthrough-args.json"), JSON.stringify(passthroughArgs, null, 2));
-  writeFileSync(join(ipcDir, "mcp-servers.json"), JSON.stringify(mcpServers, null, 2));
-  writeFileSync(join(ipcDir, "mcp-selection.json"), JSON.stringify({ serverNames: Object.keys(mcpServers).sort(), disabledMcp }, null, 2));
 }
 
 /**
@@ -934,61 +879,37 @@ function watchForRestartRequest(
  */
 async function launchPiManaged(
   cliPath: string,
-  sourceAgentDir: string,
-  args: string[],
   ipcDir: string,
   config: LauncherConfig,
   discovered: DiscoveredExtension[],
   initialSelectedPaths: string[],
   initialPassthrough: string[],
+  builtinPaths: string[],
   initialProfileName?: string,
   initialNativeArgs: string[] = [],
   initialResources: ResourceSelection = {},
-  initialMcpServers: Record<string, McpServerConfig> = {},
-  initialDisabledMcp: string[] = [],
-  initialMcpOverride = false,
+  literalPassthrough = false,
 ): Promise<number> {
-  // Set up the companion extension path and isolated MCP agent directory.
   const companionExtPath = resolve(__dirname, "..", "extensions", "pi-launch-companion", "index.ts");
-  const sessionAgentDir = join(ipcDir, "agent");
-  const sessionDir = getRequestedSessionDir(initialNativeArgs, process.cwd(), sourceAgentDir);
-  setupSessionAgentDir(sourceAgentDir, sessionAgentDir, initialMcpServers, initialDisabledMcp);
-  
-  // Build Pi arguments with the companion extension always included
-  const allExtensionPaths = [...new Set([
-    ...initialSelectedPaths,
-    ...(Object.keys(initialMcpServers).length > 0 ? ["builtin:mcp"] : []),
-    companionExtPath,
-  ])];
-  const piArgs = buildPiArgs(allExtensionPaths, initialPassthrough, initialNativeArgs, initialResources);
-  
-  // Set up IPC directory
-  setupIpcDirectory(ipcDir, config, discovered, initialSelectedPaths, initialPassthrough, initialMcpServers, initialDisabledMcp);
+  // Only companion IPC is temporary. Pi keeps its normal agent, session, and project configuration.
+  setupIpcDirectory(ipcDir, config, discovered, initialSelectedPaths, initialPassthrough);
   writeFileSync(join(ipcDir, "launch-selection.json"), JSON.stringify({
     profileName: initialProfileName,
     extensions: initialSelectedPaths,
-    disabledMcp: initialDisabledMcp,
-    mcpOverride: initialMcpOverride,
   }, null, 2));
   
   // Environment for the child process
   const childEnv = {
     ...process.env,
     PI_LAUNCH_IPC_DIR: ipcDir,
-    // Ensure the managed install root is preserved
   };
   
   console.log(chalk.green("Starting Pi with pi-launch-companion extension..."));
-  if (process.env.PI_LAUNCH_DEBUG) {
-    console.error(`[pi-launch] Launching Pi with: ${[cliPath, ...piArgs].join(" ")}`);
-  }
   
   // This will hold the current child process
   let currentChild: ReturnType<typeof spawn> | null = null;
   let currentSelectedPaths = initialSelectedPaths;
   let currentPassthrough = initialPassthrough;
-  let currentMcpServers = initialMcpServers;
-  let currentDisabledMcp = initialDisabledMcp;
   let exitCode: number | null = null;
   let shutdownRequested = false;
   let restartInProgress = false;
@@ -1005,21 +926,18 @@ async function launchPiManaged(
   };
   
   const launchPiChild = (extensions: string[], passthrough: string[], sessionFile?: string, isRestartChild = false): Promise<number> => {
-    const childExtensions = [...new Set([
-      ...extensions,
-      ...(Object.keys(currentMcpServers).length > 0 ? ["builtin:mcp"] : []),
-      companionExtPath,
-    ])];
+    // --no-extensions suppresses built-ins, so include the enabled built-ins the launch needs.
+    const childExtensions = [...new Set([...extensions, ...builtinPaths, companionExtPath])];
     return new Promise((resolve, reject) => {
-      const childPassthrough = isRestartChild ? stripRestartSessionArgsFromPassthrough(passthrough) : passthrough;
+      const childPassthrough = isRestartChild && !literalPassthrough
+        ? stripRestartSessionArgsFromPassthrough(passthrough) : passthrough;
       const childArgs = buildPiArgs(
         childExtensions,
         childPassthrough,
         isRestartChild ? stripRestartSessionArgs(initialNativeArgs) : initialNativeArgs,
         initialResources,
+        literalPassthrough,
       );
-      const optionTerminator = childArgs.indexOf("--");
-      childArgs.splice(optionTerminator, 0, "--agent-dir", sessionAgentDir, "--session-dir", sessionDir, "--no-approve");
       if (sessionFile) {
         // Add --session before the option terminator so Pi parses it as a CLI
         // option rather than as prompt text.
@@ -1061,6 +979,7 @@ async function launchPiManaged(
     console.log(chalk.gray(`  Profile: ${request.profileName || "none"}`));
     console.log(chalk.gray(`  Extensions: ${request.extensions.length}`));
     console.log(chalk.gray(`  Session: ${request.sessionId}`));
+    if (request.profileName) warnLegacyMcpSettings(config.profiles[request.profileName]);
     
     // Validate all extensions exist
     const missingExts = request.extensions.filter((p) => !existsSync(p));
@@ -1078,19 +997,13 @@ async function launchPiManaged(
     // Update current state
     currentSelectedPaths = request.extensions;
     currentPassthrough = request.passthroughArgs;
-    currentMcpServers = request.mcpServers ?? initialMcpServers;
-    currentDisabledMcp = request.disabledMcp ?? currentDisabledMcp;
-    setupSessionAgentDir(sourceAgentDir, sessionAgentDir, currentMcpServers, currentDisabledMcp);
-    writeFileSync(join(ipcDir, "mcp-servers.json"), JSON.stringify(currentMcpServers, null, 2));
-    writeFileSync(join(ipcDir, "mcp-selection.json"), JSON.stringify({ serverNames: Object.keys(currentMcpServers).sort(), disabledMcp: currentDisabledMcp }, null, 2));
+
     
     // Update active extensions in IPC
     writeFileSync(join(ipcDir, "active-extensions.json"), JSON.stringify(currentSelectedPaths, null, 2));
     writeFileSync(join(ipcDir, "launch-selection.json"), JSON.stringify({
       profileName: request.profileName,
       extensions: currentSelectedPaths,
-      disabledMcp: currentDisabledMcp,
-      mcpOverride: request.mcpOverride ?? initialMcpOverride,
     }, null, 2));
     
     // Gracefully shut down the current Pi process
@@ -1170,42 +1083,63 @@ function formatRelaunchArg(arg: string): string {
   return `"${arg.replace(/([\\"])/g, "\\$1")}"`;
 }
 
-function printRelaunchCommand(argv: string[], ipcDir?: string): void {
+function printRelaunchCommand(argv: string[], ipcDir?: string, reselect = false): void {
   let sessionId: string | undefined;
-  let selection: { profileName?: string; extensions?: string[]; disabledMcp?: string[]; mcpOverride?: boolean } = {};
+  let selection: { profileName?: string; extensions?: string[] } = {};
   if (ipcDir) {
     try {
-      const info = JSON.parse(readFileSync(join(ipcDir, "session-info.json"), "utf8")) as { sessionId?: string };
-      sessionId = info.sessionId;
+      const info = JSON.parse(readFileSync(join(ipcDir, "session-info.json"), "utf8")) as { sessionId?: string; sessionFile?: string };
+      // An in-memory session has an ID but no file to resume.
+      if (!reselect || info.sessionFile) sessionId = info.sessionId;
     } catch { /* session metadata may not exist for an empty session */ }
     try {
       selection = JSON.parse(readFileSync(join(ipcDir, "launch-selection.json"), "utf8")) as typeof selection;
     } catch { /* selection metadata may not exist */ }
   }
 
+  // The full custom selection cannot be serialized as extension flags. Reopen
+  // the builder instead, keeping literal Pi arguments after the terminator.
+  const separator = reselect ? argv.indexOf("--") : -1;
   const relaunchArgs: string[] = [];
-  for (let index = 0; index < argv.length; index += 1) {
+  for (let index = 0; index < (separator < 0 ? argv.length : separator); index += 1) {
     const arg = argv[index]!;
     if (arg === "--continue" || arg === "-c" || arg === "--resume" || arg === "-r") continue;
-    if (arg === "--session" || arg === "--session-id") { index += 1; continue; }
-    if (arg === "--profile" || arg === "--extension" || arg === "-e" || arg === "--mcp-disabled") { index += 1; continue; }
+    if (arg === "--session" || arg === "--session-id" || arg === "--fork") { index += 1; continue; }
+    if (arg === "--profile" || arg === "--extension" || arg === "-e") { index += 1; continue; }
     if (arg === "--select" || arg === "-s" || arg === "--minimal") continue;
     relaunchArgs.push(arg);
   }
-  if (selection.profileName) {
-    relaunchArgs.push("--profile", selection.profileName);
-  } else if (selection.extensions?.length) {
-    for (const extension of selection.extensions) relaunchArgs.push("-e", extension);
-  }
-  if ((selection.mcpOverride || !selection.profileName) && selection.disabledMcp?.length) {
-    relaunchArgs.push("--mcp-disabled", selection.disabledMcp.join(","));
+  if (!reselect) {
+    if (selection.profileName) {
+      relaunchArgs.push("--profile", selection.profileName);
+    } else if (selection.extensions?.length) {
+      for (const extension of selection.extensions) relaunchArgs.push("-e", extension);
+    }
   }
   if (sessionId) relaunchArgs.push("--session-id", sessionId);
+  if (separator >= 0) relaunchArgs.push(...argv.slice(separator));
 
   const command = ["pi-launch", ...relaunchArgs].map(formatRelaunchArg).join(" ");
   console.log(`\n${chalk.gray("Pi session closed.")}`);
-  console.log(sessionId ? `${chalk.cyan("Resume this session with:")} ${chalk.bold(command)}` : `${chalk.cyan("Launch again with:")} ${chalk.bold(command)}`);
+  const label = reselect ? "Reopen the builder with:" : sessionId ? "Resume this session with:" : "Launch again with:";
+  console.log(`${chalk.cyan(label)} ${chalk.bold(command)}`);
   console.log();
+}
+
+function validateTuiOptions(options: LauncherOptions, flag: string): void {
+  const conflict = [
+    [options.select, "--select"], [options.minimal, "--minimal"],
+    [options.profile, "--profile"], [options.extensions.length, "--extension"],
+    [options.list, "--list"], [options.profiles, "--profiles"],
+    [options["create-profile"], "--create-profile"], [options["edit-profile"], "--edit-profile"],
+    [options["delete-profile"], "--delete-profile"],
+    [options.protect, "--protect"], [options.unprotect, "--unprotect"],
+    [options.help, "--help"], [options.version, "--version"],
+  ].find(([present]) => present);
+  if (conflict) throw new Error(`${flag} cannot be combined with ${conflict[1]}.`);
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw new Error(`${flag} requires an interactive terminal (TTY input and output).`);
+  }
 }
 
 /**
@@ -1213,9 +1147,16 @@ function printRelaunchCommand(argv: string[], ipcDir?: string): void {
  */
 async function main(): Promise<void> {
   const cwd = process.cwd();
-  let { cliPath, agentDir, installRoot } = resolvePiInstallation();
+  const argv = process.argv.slice(2);
+  // Preserve the existing initialization order unless a TUI option is used.
+  const separator = argv.indexOf("--");
+  const launcherArgs = separator < 0 ? argv : argv.slice(0, separator);
+  const tuiFlag = launcherArgs.find((arg) => TUI_FLAGS.has(arg));
+  const tuiOptions = tuiFlag ? parseCliArgs(argv) : undefined;
+  if (tuiOptions && tuiFlag) validateTuiOptions(tuiOptions, tuiFlag);
+  let { cliPath, installRoot } = resolvePiInstallation();
 
-  const options = parseCliArgs(process.argv.slice(2));
+  const options = tuiOptions ?? parseCliArgs(argv);
   const loadedConfig = loadConfigWithSource();
   const config = loadedConfig.config;
   if (loadedConfig.source === "local") {
@@ -1225,7 +1166,7 @@ async function main(): Promise<void> {
     }
   }
   if (checkForPiUpdate(config, cliPath, installRoot)) {
-    ({ cliPath, agentDir, installRoot } = resolvePiInstallation());
+    ({ cliPath, installRoot } = resolvePiInstallation());
   }
 
   if (options.help) {
@@ -1238,10 +1179,26 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
-  // Discover all resource types using Pi's native mechanisms
-  const discoveredResources = await discoverResources(cwd, agentDir);
+  // Discover against the same agent directory and explicit trust choice Pi sees.
+  const piOptions = [...options.nativeArgs, ...(options.tui ? [] : splitPiPassthrough(options.passthrough).nativeArgs)];
+  let agentDirOverride: string | undefined;
+  let projectTrustOverride: boolean | undefined;
+  for (let index = 0; index < piOptions.length; index++) {
+    const flag = piOptions[index]!;
+    if (flag === "--agent-dir") {
+      agentDirOverride = piOptions[++index];
+      if (!agentDirOverride) throw new Error("--agent-dir requires a directory.");
+    } else if (PI_VALUE_OPTIONS.has(flag)) {
+      index++;
+    } else if (flag === "--approve" || flag === "-a") {
+      projectTrustOverride = true;
+    } else if (flag === "--no-approve" || flag === "-na") {
+      projectTrustOverride = false;
+    }
+  }
+  const agentDir = resolveAgentDirectory(agentDirOverride);
+  const discoveredResources = await discoverResources(cwd, agentDir, projectTrustOverride);
   const discovered = discoveredResources.extensions;
-  const discoveredMcp = discoverMcpServers(agentDir, cwd);
 
   // Protection management commands do not launch Pi. Handle these before
   // fail-closed validation so --unprotect can repair a stale configuration.
@@ -1281,12 +1238,12 @@ async function main(): Promise<void> {
   }
 
   if (options["create-profile"]) {
-    await createProfile(options["create-profile"]!, config, discovered, discoveredResources, discoveredMcp.names);
+    await createProfile(options["create-profile"]!, config, discovered, discoveredResources);
     process.exit(0);
   }
 
   if (options["edit-profile"]) {
-    await editProfile(options["edit-profile"]!, config, discovered, discoveredResources, discoveredMcp.names);
+    await editProfile(options["edit-profile"]!, config, discovered, discoveredResources);
     process.exit(0);
   }
 
@@ -1335,10 +1292,11 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
+  const initialNativeArgs = [...options.nativeArgs, ...(options.sessionId ? ["--session-id", options.sessionId] : [])];
+  const dashboardLocks = options.tui ? readDashboardLocks(initialNativeArgs) : {};
+  let dashboardArgs: string[] = [];
   let selectedPaths: string[];
   let selectedResources: ResourceSelection = {};
-  let selectedMcpServers: Record<string, McpServerConfig> = {};
-  let selectedDisabledMcp: string[] = options.mcpDisabled;
   let effectiveProfileName: string | undefined = options.profile;
   let launchAllExtensions = false;
 
@@ -1356,10 +1314,9 @@ async function main(): Promise<void> {
     // Launch with profile; legacy profiles retain Pi's default skill/prompt discovery.
     selectedPaths = getProfileExtensions(options.profile, config, discovered);
     selectedResources = getProfileResources(options.profile, config, discoveredResources);
-    selectedMcpServers = { ...discoveredMcp.servers, ...(config.profiles[options.profile]?.mcpServers ?? {}) };
-    selectedDisabledMcp = options.mcpDisabled.length > 0 ? options.mcpDisabled : getProfileDisabledMcp(config.profiles[options.profile]);
+    warnLegacyMcpSettings(config.profiles[options.profile]);
     console.log(chalk.green(`Launching with profile "${options.profile}" (${selectedPaths.length} extensions)`));
-  } else if (options.select || (options.extensions.length === 0 && !options.minimal && !options.profile)) {
+  } else if (options.tui || options.select || (options.extensions.length === 0 && !options.minimal && !options.profile)) {
     // With no arguments, offer saved profiles first. --select (and commands
     // with passthrough arguments) continue to open the resource builder.
     const noArguments = process.argv.length === 2;
@@ -1371,17 +1328,19 @@ async function main(): Promise<void> {
       effectiveProfileName = launchChoice;
       selectedPaths = getProfileExtensions(launchChoice, config, discovered);
       selectedResources = getProfileResources(launchChoice, config, discoveredResources);
-      selectedMcpServers = { ...discoveredMcp.servers, ...(config.profiles[launchChoice]?.mcpServers ?? {}) };
-      selectedDisabledMcp = options.mcpDisabled.length > 0 ? options.mcpDisabled : getProfileDisabledMcp(config.profiles[launchChoice]);
+      warnLegacyMcpSettings(config.profiles[launchChoice]);
       console.log(chalk.green(`Launching with profile "${launchChoice}" (${selectedPaths.length} extensions)`));
     } else {
-      const selected = await runInteractiveResourceSelection(discoveredResources, config, discoveredMcp.names, options.mcpDisabled);
+      const tuiSelection = options.tui
+        ? await (await import("./tui.js")).runSessionBuilder(discoveredResources, config.protectedExtensions, dashboardLocks)
+        : undefined;
+      const selected = options.tui ? tuiSelection : await runInteractiveResourceSelection(discoveredResources, config);
+      if (!selected) return; // Blessed has already restored the terminal.
+      dashboardArgs = tuiSelection?.piArgs ?? [];
       selectedPaths = selected.extensions;
       selectedResources = { skills: selected.skills, prompts: selected.prompts };
-      selectedMcpServers = discoveredMcp.servers;
-      selectedDisabledMcp = selected.disabledMcp;
       effectiveProfileName = undefined;
-      if (selectedPaths.length === 0 && selected.skills.length === 0 && selected.prompts.length === 0 && config.protectedExtensions.length === 0) {
+      if (!options.tui && selectedPaths.length === 0 && selected.skills.length === 0 && selected.prompts.length === 0 && config.protectedExtensions.length === 0) {
         console.log(chalk.yellow("No extensions selected. Use --minimal or configure protected extensions."));
         process.exit(0);
       }
@@ -1397,7 +1356,6 @@ async function main(): Promise<void> {
     }
     // Resolve to paths
     selectedPaths = await resolveExtensionPaths(selectedIdentifiers, discovered, cwd, agentDir);
-    selectedMcpServers = discoveredMcp.servers;
   } else {
     // No explicit extensions, no interactive mode, no minimal - normal passthrough
     // For backwards compatibility, but with companion extension this shouldn't happen
@@ -1441,28 +1399,30 @@ async function main(): Promise<void> {
   // Create a unique IPC directory for this launcher session
   const ipcDir = join(tmpdir(), `pi-launch-ipc-${process.pid}-${Date.now()}`);
   
-  // Combine session-id with other native Pi arguments parsed from command line
-  const initialNativeArgs = [...(options.nativeArgs ?? []), ...(options.sessionId ? ["--session-id", options.sessionId] : [])];
+  const nativeArgs = [...initialNativeArgs, ...dashboardArgs];
+  const builtinPaths = [
+    ...(discoveredResources.builtinMcpEnabled ? ["builtin:mcp"] : []),
+    ...(options.tui && discoveredResources.builtinToolSearchEnabled && readDashboardLocks(nativeArgs).cliToolSearch
+      ? ["builtin:tool-search"] : []),
+  ];
+  const relaunchArgv = dashboardArgs.length === 0 ? argv : [...launcherArgs, ...dashboardArgs, ...(separator < 0 ? [] : argv.slice(separator))];
 
   try {
     const exitCode = await launchPiManaged(
       cliPath,
-      agentDir,
-      options.passthrough,
       ipcDir,
       config,
       discovered,
       selectedPaths,
       options.passthrough,
+      builtinPaths,
       effectiveProfileName,
-      initialNativeArgs,
+      nativeArgs,
       selectedResources,
-      selectedMcpServers,
-      selectedDisabledMcp,
-      options.mcpDisabled.length > 0,
+      options.tui,
     );
-    printRelaunchCommand(process.argv.slice(2), ipcDir);
-    process.exit(exitCode);
+    printRelaunchCommand(relaunchArgv, ipcDir, options.tui);
+    process.exitCode = exitCode;
   } finally {
     // Clean up IPC directory
     try {
