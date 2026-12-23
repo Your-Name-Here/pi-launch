@@ -16,7 +16,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, read
 import { parseArgs } from "node:util";
 import chalk from "chalk";
 import { checkbox, confirm, select } from "@inquirer/prompts";
-import { discoverMcpServers, generateSessionMcpConfig, loadConfig, saveConfig } from "./config.js";
+import { discoverMcpServers, generateSessionMcpConfig, getUserConfigPath, loadConfig, loadConfigWithSource, saveConfig } from "./config.js";
 import { showHelp, showVersion } from "./help.js";
 import { discoverResources, resolvePiInstallation } from "./discovery.js";
 import { hideResourcesFromDeselectedPackages } from "./resource-filter.js";
@@ -1216,7 +1216,14 @@ async function main(): Promise<void> {
   let { cliPath, agentDir, installRoot } = resolvePiInstallation();
 
   const options = parseCliArgs(process.argv.slice(2));
-  const config = loadConfig();
+  const loadedConfig = loadConfigWithSource();
+  const config = loadedConfig.config;
+  if (loadedConfig.source === "local") {
+    const userConfigPath = getUserConfigPath();
+    if (existsSync(userConfigPath)) {
+      console.log(chalk.yellow(`Using local config ${loadedConfig.sourcePath}; the user config at ${userConfigPath} is ignored.`));
+    }
+  }
   if (checkForPiUpdate(config, cliPath, installRoot)) {
     ({ cliPath, agentDir, installRoot } = resolvePiInstallation());
   }
@@ -1260,7 +1267,8 @@ async function main(): Promise<void> {
   // Validate protected extensions exist in discovered list (fail closed)
   for (const protectedId of config.protectedExtensions) {
     if (!discovered.some((ext) => ext.identifier === protectedId)) {
-      console.error(chalk.red(`pi-launch: Protected extension not found: "${protectedId}"`));
+      const origin = loadedConfig.sourcePath ?? "built-in defaults";
+      console.error(chalk.red(`pi-launch: Protected extension not found: "${protectedId}" (from ${origin})`));
       console.error(chalk.red("Available extensions: " + discovered.map((e) => e.identifier).join(", ")));
       process.exit(1);
     }
@@ -1289,6 +1297,7 @@ async function main(): Promise<void> {
 
   if (options.list) {
     // Display discovered extensions
+    console.log(chalk.bold("Config:") + " " + chalk.gray(loadedConfig.sourcePath ?? "(built-in defaults)"));
     console.log(chalk.bold("Discovered extensions:") + "\n");
     if (discovered.length === 0) {
       console.log(chalk.gray("  (none)"));

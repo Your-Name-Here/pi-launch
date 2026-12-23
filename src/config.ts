@@ -9,27 +9,48 @@ export function getUserConfigPath(): string {
   return join(configRoot, "pi-launch", "config.json");
 }
 
-export function loadConfig(moduleDir = dirname(fileURLToPath(import.meta.url))): LauncherConfig {
+export interface LoadedConfig {
+  config: LauncherConfig;
+  /** File the config was loaded from; absent when no config file exists. */
+  sourcePath?: string;
+  /** Which layer won: local (repo-local) > user (APPDATA) > default > built-in. */
+  source: "local" | "user" | "default" | "built-in";
+}
+
+export function loadConfigWithSource(moduleDir = dirname(fileURLToPath(import.meta.url))): LoadedConfig {
   const localConfigPath = resolve(moduleDir, "..", "config.json");
   const userConfigPath = getUserConfigPath();
   const defaultConfigPath = resolve(moduleDir, "..", "config.default.json");
 
-  for (const path of [localConfigPath, userConfigPath, defaultConfigPath]) {
-    if (!existsSync(path)) continue;
+  const candidates: Array<{ path: string; source: "local" | "user" | "default" }> = [
+    { path: localConfigPath, source: "local" },
+    { path: userConfigPath, source: "user" },
+    { path: defaultConfigPath, source: "default" },
+  ];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate.path)) continue;
     try {
-      const config = JSON.parse(readFileSync(path, "utf8"));
+      const config = JSON.parse(readFileSync(candidate.path, "utf8"));
       return {
-        autoUpdate: config.autoUpdate === true,
-        protectedExtensions: Array.isArray(config.protectedExtensions) ? config.protectedExtensions : [],
-        theme: typeof config.theme === "string" ? config.theme : "default",
-        profiles: config.profiles && typeof config.profiles === "object" ? config.profiles : {},
+        config: {
+          autoUpdate: config.autoUpdate === true,
+          protectedExtensions: Array.isArray(config.protectedExtensions) ? config.protectedExtensions : [],
+          theme: typeof config.theme === "string" ? config.theme : "default",
+          profiles: config.profiles && typeof config.profiles === "object" ? config.profiles : {},
+        },
+        sourcePath: candidate.path,
+        source: candidate.source,
       };
     } catch {
       // Try the next configuration source.
     }
   }
 
-  return { autoUpdate: false, protectedExtensions: [], theme: "default", profiles: {} };
+  return { config: { autoUpdate: false, protectedExtensions: [], theme: "default", profiles: {} }, source: "built-in" };
+}
+
+export function loadConfig(moduleDir = dirname(fileURLToPath(import.meta.url))): LauncherConfig {
+  return loadConfigWithSource(moduleDir).config;
 }
 
 export function saveConfig(config: LauncherConfig, moduleDir = dirname(fileURLToPath(import.meta.url))): void {

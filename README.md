@@ -103,7 +103,7 @@ The identifier matching supports exact match and prefix match.
 
 ## Configuration
 
-Configuration is global by default: on Windows use `%APPDATA%\pi-launch\config.json`; on Linux/macOS use `~/.config/pi-launch/config.json`. A repository-local `config.json` overrides the global file for development. If neither exists, `config.default.json` is used:
+Configuration is global by default: on Windows use `%APPDATA%\pi-launch\config.json`; on Linux/macOS use `~/.config/pi-launch/config.json`. A repository-local `config.json` overrides the global file for development; if neither exists, `config.default.json` is used. The layer in effect is printed by `--list`, and a warning appears whenever a repository-local config shadows the global one. Errors that fail closed (for example a protected extension that is no longer discovered) name the config file the value came from:
 
 ```json
 {
