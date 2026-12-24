@@ -8,6 +8,7 @@ export async function resolve(specifier, context, nextResolve) {
     const configPath = process.env.PI_LAUNCH_CONFIG;
     if (specifier === "./config.js") return fake(`import { readFileSync } from 'node:fs'; export const getUserConfigPath=()=>${JSON.stringify(configPath)}; export const loadConfigWithSource=()=>{let c={};try{c=JSON.parse(readFileSync(${JSON.stringify(configPath)},'utf8'))}catch{};return {config:{autoUpdate:false,protectedExtensions:Array.isArray(c.protectedExtensions)?c.protectedExtensions:[],theme:typeof c.theme==='string'?c.theme:'default',profiles:c.profiles&&typeof c.profiles==='object'?c.profiles:{}},source:'local',sourcePath:${JSON.stringify(configPath)}}}; export const loadConfig=()=>loadConfigWithSource().config; export const saveConfig=()=>{};`);
     if (specifier === "./discovery.js") {
+      if (process.env.PI_LAUNCH_DISCOVERY_FAILURE) return fake("export const resolveAgentDirectory=(override)=>override||'.'; export const resolvePiInstallation=()=>({cliPath:'',installRoot:''}); export const discoverResources=async()=>{throw new Error('fixture discovery failed')};");
       const paths = {
         codex: join(fixture, "extensions/codex-usage.ts"), jev: join(fixture, "extensions/jev-router.ts"),
         plan: join(fixture, "extensions/plan-mode.ts"), subs: join(fixture, "extensions/pi-subagents.ts"),

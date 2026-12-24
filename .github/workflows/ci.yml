@@ -39,13 +39,20 @@ jobs:
       - name: Coverage (core logic)
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22.x'
         run: npm run coverage 2>&1 | tee coverage-output.txt
+      - name: Coverage (launcher integration)
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22.x'
+        run: npm run coverage:integration 2>&1 | tee integration-coverage-output.txt
       - name: Publish coverage summary
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22.x'
         run: |
           {
-            echo '## Core logic coverage'
+            echo '## Core logic coverage (strict threshold)'
             echo '```text'
             cat coverage-output.txt
+            echo '```'
+            echo '## Launcher integration coverage (informational)'
+            echo '```text'
+            cat integration-coverage-output.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Verify npm package contents

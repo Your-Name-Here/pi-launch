@@ -80,4 +80,17 @@ test("invalid and ambiguous extension selections fail closed", () => {
   assert.match(result.stderr, /Ambiguous extension/);
 });
 
+test("discovery failures fail the launcher before starting Pi", () => {
+  const result = run(["--list"], { env: { PI_LAUNCH_DISCOVERY_FAILURE: "1" } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /fixture discovery failed/);
+  assert.doesNotMatch(result.stdout, /fake pi/);
+});
+
+test("managed launches preserve the child exit code", () => {
+  const result = run(["-e", "plan-mode", "-p", "exit test"], { env: { PI_LAUNCH_TEST_EXIT_CODE: "7" } });
+  assert.equal(result.status, 7, result.stderr);
+  assert.match(result.stdout, /exit test/);
+});
+
 test("manual interactive selection remains explicitly skipped", { skip: "requires a real interactive TTY" }, () => {});

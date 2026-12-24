@@ -32,6 +32,7 @@
     "prepack": "npm run build",
     "test": "npm run build && node --test test/*.test.js",
     "coverage": "npm run build && c8 --all --src dist --include dist/config.js --include dist/launch-options.js --include dist/profile-resources.js --include dist/resource-filter.js --check-coverage --lines 80 --functions 80 --branches 70 --reporter=text --reporter=text-summary --reporter=lcov node --test test/*.test.js",
+    "coverage:integration": "npm run build && c8 --all --src dist --include dist/cli.js --include dist/discovery.js --reporter=text-summary node --test test/basic.test.js test/tui-cli.test.js",
     "check": "tsc -p tsconfig.json --noEmit",
     "check:package": "node test/package.test.js"
   },

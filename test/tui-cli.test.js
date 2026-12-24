@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,6 +19,11 @@ writeFileSync(join(root, "fake-pi.mjs"), `
   const theme = JSON.parse(readFileSync(join(agent, 'settings.json'), 'utf8')).theme;
   console.log('Pi child: ' + JSON.stringify({ args, agent, mcp, theme, ipc, hasTempAgent: existsSync(join(ipc, 'agent')) }));
   if (args.includes('--no-session')) writeFileSync(join(ipc, 'session-info.json'), JSON.stringify({ sessionId: 'ephemeral' }));
+  if (process.env.TUI_TEST_SIGNAL) {
+    process.on('SIGTERM', () => process.exit(143));
+    process.on('SIGINT', () => process.exit(130));
+    setInterval(() => {}, 1000);
+  }
   if (process.env.TUI_TEST_RESTART && !args.includes('--session')) {
     const sessionFile = join(agent, 'test-session.jsonl');
     writeFileSync(sessionFile, '{}\\n');
@@ -50,6 +55,29 @@ function run(args, key, { restart = false, mcpDisabled = false, inquirerOptions 
 
 function childResult(stdout) {
   return JSON.parse(stdout.match(/^Pi child: (.+)$/m)?.[1]);
+}
+
+function runUntilSignal(args) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(process.execPath, ["--import", pathToFileURL(resolve("test/fixtures/tui-preload.mjs")).href, resolve("dist/cli.js"), ...args], {
+      cwd: root,
+      env: { ...process.env, PI_CODING_AGENT_DIR: root, TUI_TEST_ROOT: root, TUI_TEST_KEY: "signal", TUI_TEST_SIGNAL: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+      if (stdout.includes("Starting Pi")) child.kill("SIGTERM");
+    });
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    const timeout = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("signal test timed out")); }, 10000);
+    child.once("error", (error) => { clearTimeout(timeout); reject(error); });
+    child.once("close", (code, signal) => {
+      clearTimeout(timeout);
+      resolvePromise({ code, signal, stdout, stderr });
+    });
+  });
 }
 
 test("Blessed is opt-in and neither alias is parsed after --", () => {
@@ -186,6 +214,13 @@ test("dashboard never overwrites explicit session name, session mode or tool opt
   assert.ok(!child.args.includes("builtin:tool-search"));
   assert.ok(!child.args.includes("--tools"));
   assert.deepEqual(child.args.slice(1, 7), ["--session-id", "abc", "-n", "CLI name", "-t", "read"]);
+});
+
+test("managed launcher forwards termination signals and preserves the signal exit code", { skip: process.platform === "win32" }, async () => {
+  const result = await runUntilSignal(["--profile", "work"]);
+  assert.equal(result.signal, null, result.stderr);
+  assert.equal(result.code, 143, result.stderr);
+  assert.match(result.stdout, /Starting Pi/);
 });
 
 test("companion restart resumes with the same agent configuration and native arguments", () => {
