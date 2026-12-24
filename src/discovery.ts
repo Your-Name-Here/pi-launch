@@ -14,7 +14,7 @@ export function resolveAgentDirectory(override = process.env.PI_CODING_AGENT_DIR
   return /^~[\\/]/.test(override) ? resolve(home(), override.slice(2)) : resolve(override);
 }
 
-export function readCodemodePreference(agentDir: string): boolean | undefined {
+export function readBuiltinToolPreference(agentDir: string, toolName: "codemode" | "tool_search"): boolean | undefined {
   const settingsPath = join(agentDir, "settings.json");
   try {
     const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { defaultTools?: unknown };
@@ -22,9 +22,9 @@ export function readCodemodePreference(agentDir: string): boolean | undefined {
       return undefined;
     }
     const tools = settings.defaultTools.map((tool) => tool.trim().toLowerCase());
-    if (tools.includes("+codemode") || tools.includes("codemode")) return true;
-    if (tools.includes("-codemode")) return false;
-    // An explicitly configured default tool list that omits codemode disables it.
+    if (tools.includes(`+${toolName}`) || tools.includes(toolName)) return true;
+    if (tools.includes(`-${toolName}`)) return false;
+    // An explicitly configured default tool list that omits the tool disables it.
     return false;
   } catch {
     // Settings are user-owned and optional; malformed or unreadable settings must
@@ -32,6 +32,9 @@ export function readCodemodePreference(agentDir: string): boolean | undefined {
     return undefined;
   }
 }
+
+export const readCodemodePreference = (agentDir: string) => readBuiltinToolPreference(agentDir, "codemode");
+export const readToolSearchPreference = (agentDir: string) => readBuiltinToolPreference(agentDir, "tool_search");
 
 export function resolvePiInstallation(): { cliPath: string; installRoot: string } {
   const installRoot = resolve(home(), ".pi", "agent", "install");
@@ -95,6 +98,7 @@ export async function discoverResources(cwd: string, agentDir: string, projectTr
     builtinMcpEnabled: builtinEnabled("builtin:mcp"),
     builtinToolSearchEnabled: builtinEnabled("builtin:tool-search"),
     builtinCodemodeEnabled: builtinEnabled("builtin:codemode"),
+    toolSearchDefault: readToolSearchPreference(agentDir),
     codemodeDefault: readCodemodePreference(agentDir),
     skills: mapResources(resolved.skills, "skill"),
     prompts: mapResources(resolved.prompts, "prompt"),

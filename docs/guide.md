@@ -123,7 +123,7 @@ The dashboard has extension, skill, prompt-template, launch-options, and preview
 - **In-memory session:** toggles `--no-session` and temporarily disables resume options.
 - **Session:** cycles through New, Continue latest (`--continue`), Pick a session in Pi (`--resume`), and Open by existing ID (`--session`).
 - **Name:** sets Pi's session display name (`--name`).
-- **Tool search** and **Codemode:** add `+tool_search` or `+codemode` to `--tools` when the corresponding Pi built-in extension is available. Codemode starts in the state from Pi's user-level `settings.json` `defaultTools` list when that setting is present; otherwise it defaults off. Missing or invalid settings safely use the off fallback.
+- **Tool search** and **Codemode:** add `+tool_search` or `+codemode` to `--tools` when the corresponding Pi built-in extension is available. Both controls start from their respective entries in Pi's user-level `settings.json` `defaultTools` list when that setting is present; otherwise they default off. Missing or invalid settings safely use the off fallback.
 
 Explicit session, name, or tool arguments lock their corresponding controls so the builder cannot overwrite them. Leaving the panel untouched adds no flags.
 

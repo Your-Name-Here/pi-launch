@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readCodemodePreference, resolveAgentDirectory, resolvePiInstallation } from "../dist/discovery.js";
+import { readCodemodePreference, readToolSearchPreference, resolveAgentDirectory, resolvePiInstallation } from "../dist/discovery.js";
 
 test("agent directory resolution is deterministic and platform independent", () => {
   const root = mkdtempSync(join(tmpdir(), "pi-launch-discovery-"));
@@ -24,10 +24,12 @@ test("agent directory resolution is deterministic and platform independent", () 
 test("codemode preference follows Pi's defaultTools setting", () => {
   const root = mkdtempSync(join(tmpdir(), "pi-launch-codemode-settings-"));
   try {
-    writeFileSync(join(root, "settings.json"), JSON.stringify({ defaultTools: ["read", "+codemode"] }));
+    writeFileSync(join(root, "settings.json"), JSON.stringify({ defaultTools: ["read", "+codemode", "+tool_search"] }));
     assert.equal(readCodemodePreference(root), true);
+    assert.equal(readToolSearchPreference(root), true);
     writeFileSync(join(root, "settings.json"), JSON.stringify({ defaultTools: ["read", "write"] }));
     assert.equal(readCodemodePreference(root), false);
+    assert.equal(readToolSearchPreference(root), false);
     rmSync(join(root, "settings.json"));
     assert.equal(readCodemodePreference(root), undefined);
     writeFileSync(join(root, "settings.json"), "not json");

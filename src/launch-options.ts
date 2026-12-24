@@ -20,7 +20,7 @@ export interface DashboardOptions {
   codemode: boolean;
 }
 
-export const defaultDashboardOptions = (codemode = false): DashboardOptions => ({ mode: "new", name: "", session: "", inMemory: false, toolSearch: false, codemode });
+export const defaultDashboardOptions = (codemode = false, toolSearch = false): DashboardOptions => ({ mode: "new", name: "", session: "", inMemory: false, toolSearch, codemode });
 
 export interface DashboardLocks {
   mode?: string;
