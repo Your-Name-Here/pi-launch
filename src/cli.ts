@@ -9,7 +9,7 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { constants as osConstants, tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import type { SpawnOptions } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, readdirSync } from "node:fs";
@@ -963,9 +963,7 @@ async function launchPiManaged(
     ...process.env,
     PI_LAUNCH_IPC_DIR: ipcDir,
   };
-  
-  console.log(chalk.green("Starting Pi with pi-launch-companion extension..."));
-  
+
   // This will hold the current child process
   let currentChild: ReturnType<typeof spawn> | null = null;
   let currentSelectedPaths = initialSelectedPaths;
@@ -978,8 +976,12 @@ async function launchPiManaged(
     if (currentChild) currentChild.kill(signal);
     else completeManaged?.(128 + (signal === "SIGINT" ? 2 : 15));
   };
+  // Install handlers before announcing startup so an external signal cannot
+  // arrive in the gap between the launch message and child-process setup.
   process.once("SIGINT", forwardSignal);
   process.once("SIGTERM", forwardSignal);
+
+  console.log(chalk.green("Starting Pi with pi-launch-companion extension..."));
   const removeSignalHandlers = () => {
     process.removeListener("SIGINT", forwardSignal);
     process.removeListener("SIGTERM", forwardSignal);
@@ -1013,8 +1015,11 @@ async function launchPiManaged(
         env: childEnv,
       } as SpawnOptions);
       
-      currentChild.on("exit", (code) => {
-        exitCode = code ?? 0;
+      currentChild.on("exit", (code, signal) => {
+        // Keep the launcher's contract stable when a child is terminated by a
+        // signal: expose the conventional 128 + signal number exit code.
+        const signalNumber = signal ? osConstants.signals[signal] : undefined;
+        exitCode = code ?? (signalNumber ? 128 + signalNumber : 1);
         currentChild = null;
         const requestPending = existsSync(join(ipcDir, "restart-request.json"));
         if ((!restartInProgress && !requestPending) || isRestartChild) resolve(exitCode);

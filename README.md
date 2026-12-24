@@ -23,7 +23,7 @@ Pi (verified against 1.11.0) does not expose a public API for session-scoped ext
 - **Version Check**: Compares installed Pi with the latest npm version at startup and reports updates with a changelog link
 - **Optional Auto-Update**: Pi self-updating is disabled by default and can be enabled with `autoUpdate: true`
 - **Normal Pi Configuration**: Managed launches reuse Pi’s agent directory and let Pi handle its own settings, packages, sessions, and MCP configuration
-- **Preserves Behavior**: Working directory, environment, terminal interaction, and process exit codes are preserved
+- **Preserves Behavior**: Working directory, environment, terminal interaction, and process exit codes are preserved; signal termination uses the conventional `128 + signal` exit code
 
 ## Installation
 
