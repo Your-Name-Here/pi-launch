@@ -17,8 +17,9 @@ writeFileSync(join(root, "fake-pi.mjs"), `
   const agent = optionIndex < 0 ? process.env.PI_CODING_AGENT_DIR : args[optionIndex + 1];
   const mcp = JSON.parse(readFileSync(join(agent, 'mcp.json'), 'utf8'));
   const theme = JSON.parse(readFileSync(join(agent, 'settings.json'), 'utf8')).theme;
-  console.log('Pi child: ' + JSON.stringify({ args, agent, mcp, theme, ipc, hasTempAgent: existsSync(join(ipc, 'agent')) }));
-  if (args.includes('--no-session')) writeFileSync(join(ipc, 'session-info.json'), JSON.stringify({ sessionId: 'ephemeral' }));
+  const hasTempAgent = ipc ? existsSync(join(ipc, 'agent')) : false;
+  console.log('Pi child: ' + JSON.stringify({ args, agent, mcp, theme, ipc, hasTempAgent }));
+  if (args.includes('--no-session') && ipc) writeFileSync(join(ipc, 'session-info.json'), JSON.stringify({ sessionId: 'ephemeral' }));
   if (process.env.TUI_TEST_SIGNAL) {
     process.on('SIGTERM', () => process.exit(143));
     process.on('SIGINT', () => process.exit(130));
