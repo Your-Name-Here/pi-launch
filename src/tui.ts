@@ -21,7 +21,7 @@ type Panel = {
 };
 
 type DashboardSelection = CustomSessionSelection & { piArgs: string[] };
-const OPTION_ROW = { inMemory: 0, mode: 1, name: 2, session: 3, toolSearch: 4 };
+const OPTION_ROW = { inMemory: 0, mode: 1, name: 2, session: 3, toolSearch: 4, codemode: 5 };
 const escape = (text: string) => blessed.escape(text.replace(/[\x00-\x1f\x7f]/g, " "));
 
 function item(path: string, name: string, detail: string, initial: boolean, locked = false): Item {
@@ -176,6 +176,7 @@ export async function runSessionBuilder(
       }
 
       const toolSearchAvailable = resources.builtinToolSearchEnabled;
+      const codemodeAvailable = resources.builtinCodemodeEnabled;
       const modeLabel = () => SESSION_MODES.find((mode) => mode.value === options.mode)!.label;
       const modeSummary = () => locks.mode ? `CLI session: ${escape(locks.mode)}` : options.inMemory ? "In-memory session" : modeLabel();
 
@@ -188,6 +189,7 @@ export async function runSessionBuilder(
           ` Name: ${locks.name ? `${escape(locks.name)} (CLI)` : escape(options.name) || "(optional)"}`,
           ` Session ID: ${locks.mode || options.inMemory || options.mode !== "open" ? "—" : escape(options.session) || "(required)"}`,
           ` Tool search: ${locks.tools ? `${escape(locks.tools)} (CLI)` : !toolSearchAvailable ? "unavailable" : options.toolSearch ? "on" : "off"}`,
+          ` Codemode: ${locks.tools ? `${escape(locks.tools)} (CLI)` : !codemodeAvailable ? "unavailable" : options.codemode ? "on" : "off"}`,
         ]);
         launchOptions.list.select(cursor);
       }
@@ -228,6 +230,10 @@ export async function runSessionBuilder(
             if (locks.tools || !toolSearchAvailable) return;
             options.toolSearch = !options.toolSearch;
             break;
+          case OPTION_ROW.codemode:
+            if (locks.tools || !codemodeAvailable) return;
+            options.codemode = !options.codemode;
+            break;
         }
         renderOptions();
         updatePreview();
@@ -238,10 +244,11 @@ export async function runSessionBuilder(
         const names = extensions.items.filter((item) => item.checked).map((item) => item.name).join(", ");
         const resourceCounts = `${selected.skills.length} skills  ·  ${selected.prompts.length} prompts`;
         const search = options.toolSearch || locks.cliToolSearch ? "  ·  Tool search requested" : "";
+        const codemode = options.codemode || locks.cliCodemode ? "  ·  Codemode requested" : "";
         const id = !locks.mode && !options.inMemory && options.mode === "open" && options.session ? `: ${escape(options.session)}` : "";
         const name = locks.name ?? options.name;
         const title = name ? `  ·  Name: ${escape(name)}` : "";
-        selectionLine.setContent(`{white-fg}Extensions: ${names || "(none)"}\n${modeSummary()}${id}${search}${title}{/white-fg}`);
+        selectionLine.setContent(`{white-fg}Extensions: ${names || "(none)"}\n${modeSummary()}${id}${search}${codemode}${title}{/white-fg}`);
         statusLine.setContent(`{white-fg}${selected.extensions.length} extensions  ·  ${resourceCounts}  ·  Enter confirm{/white-fg}`);
         screen.render();
       }
@@ -280,7 +287,7 @@ export async function runSessionBuilder(
       });
       screen.key(["enter"], () => {
         try {
-          resolve({ ...selection(), piArgs: dashboardPiArgs(options, locks, toolSearchAvailable) });
+          resolve({ ...selection(), piArgs: dashboardPiArgs(options, locks, toolSearchAvailable, codemodeAvailable) });
         } catch (error) {
           focusPanel(panels.indexOf(launchOptions));
           launchOptions.list.select(OPTION_ROW.session);

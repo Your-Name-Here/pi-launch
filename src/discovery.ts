@@ -64,7 +64,7 @@ export async function discoverResources(cwd: string, agentDir: string, projectTr
   const projectTrust = projectTrustOverride ?? storedTrust;
   const trustPending = projectTrust == null && !!hasTrustRequiringProjectResources?.(cwd);
   const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: projectTrust ?? !trustPending });
-  const builtinExtensions = ["mcp", "tool-search"];
+  const builtinExtensions = ["mcp", "tool-search", "codemode"];
   const packageManager = new DefaultPackageManager({ cwd, agentDir, settingsManager, builtinExtensions });
   const resolved = await packageManager.resolve();
   const builtinPaths = new Set(builtinExtensions.map((name) => `builtin:${name}`));
@@ -74,6 +74,7 @@ export async function discoverResources(cwd: string, agentDir: string, projectTr
     extensions: mapResources(resolved.extensions.filter((resource) => !builtinPaths.has(resource.path)), "extension"),
     builtinMcpEnabled: builtinEnabled("builtin:mcp"),
     builtinToolSearchEnabled: builtinEnabled("builtin:tool-search"),
+    builtinCodemodeEnabled: builtinEnabled("builtin:codemode"),
     skills: mapResources(resolved.skills, "skill"),
     prompts: mapResources(resolved.prompts, "prompt"),
   };

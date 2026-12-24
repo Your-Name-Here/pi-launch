@@ -33,6 +33,7 @@ registerHooks({
         prompts: [resource("prompt", "/prompts/prompt.md")],
         builtinMcpEnabled: !process.env.TUI_TEST_MCP_DISABLED,
         builtinToolSearchEnabled: true,
+        builtinCodemodeEnabled: true,
       };
       return fakeModule(`export { resolveAgentDirectory } from ${JSON.stringify(actual)};
         export const resolvePiInstallation = () => (${JSON.stringify(installed)});

@@ -37,7 +37,7 @@ ${heading("Behavior")}
   ${option("--tui")} (alias ${option("--TUI")}) replaces ${option("--select")} for a custom session.
   It cannot be combined with another launcher mode. Pi arguments are forwarded;
   arguments after ${option("--")} remain literal. The dashboard can set a session name, select
-  how to open the session, and enable tool search. Explicit Pi options take precedence.
+  how to open the session, and enable tool search or codemode. Explicit Pi options take precedence.
   With no arguments, saved profiles are shown as color-coded launch choices before
   options to launch Pi normally with all extensions or open the interactive
   selector/custom resource builder. Commands with arguments open the builder directly.

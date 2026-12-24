@@ -62,6 +62,7 @@ export interface DiscoveredResources {
   prompts: DiscoveredResource[];
   builtinMcpEnabled: boolean;
   builtinToolSearchEnabled: boolean;
+  builtinCodemodeEnabled: boolean;
 }
 
 export type McpServerConfig = Record<string, unknown>;

@@ -16,7 +16,7 @@ Pi (verified against 1.11.0) does not expose a public API for session-scoped ext
 - **Profiles**: Save and reuse named selections of extensions, skills, and prompt templates
 - **Protected Extensions**: Configure extensions that must always be loaded and cannot be deselected
 - **Minimal Mode**: Launch with only protected extensions using `--minimal`
-- **Session Builder (opt-in)**: `pi-launch --tui` opens a full-screen dashboard for composing a session, including launch options such as session name, resume mode, in-memory sessions, and tool search
+- **Session Builder (opt-in)**: `pi-launch --tui` opens a full-screen dashboard for composing a session, including launch options such as session name, resume mode, in-memory sessions, tool search, and codemode
 - **Filtered Launch**: Filtered resource types use Pi's `--no-*` flags and repeatable resource flags; legacy profiles retain Pi's default discovery
 - **Passthrough**: All remaining arguments are forwarded to Pi, including session resume flags (`--continue`, `--resume`, `--session`, etc.)
 - **Cross-platform**: Works on Windows CMD and Linux
@@ -192,7 +192,7 @@ Run `pi-launch --tui` (or `pi-launch --TUI`) instead of `pi-launch --select` to 
 
 Use ↑/↓ to move, Space to toggle or edit, Tab/Shift+Tab to switch panels, and `r` to reset. Enter launches Pi; when editing a text field, Enter saves the field without launching. `q`, Esc, or Ctrl+C cancels the builder when you’re not editing. Protected extensions remain enabled, and the same package filtering applies to skills and prompts.
 
-In **Launch Options**, **In-memory session** is a separate toggle at the top. Turn it on with Space to start an unsaved session (`--no-session`); it temporarily disables resume options. When it’s off (the default), Space on **Session** cycles through New, Continue latest (`--continue`), Pick a session in Pi (`--resume`), and Open by existing ID (`--session`). The **Name** field sets Pi’s session display name (`--name`). **Tool search** is off by default; turn it on to add `--tools +tool_search` when Pi’s built-in tool search is available. Explicit session, name, or tool arguments lock their corresponding controls so the builder can’t overwrite them. Leaving the panel untouched adds no flags.
+In **Launch Options**, **In-memory session** is a separate toggle at the top. Turn it on with Space to start an unsaved session (`--no-session`); it temporarily disables resume options. When it’s off (the default), Space on **Session** cycles through New, Continue latest (`--continue`), Pick a session in Pi (`--resume`), and Open by existing ID (`--session`). The **Name** field sets Pi’s session display name (`--name`). **Tool search** and **Codemode** are off by default; turn either on to add its `+name` entry to `--tools` when Pi’s built-in extension is available. Explicit session, name, or tool arguments lock their corresponding controls so the builder can’t overwrite them. Leaving the panel untouched adds no flags.
 
 `--tui` requires an interactive terminal and cannot be combined with another launcher mode (such as `--select`, `--profile`, `--minimal`, or `-e`). Pi options (including `--tui-mode`) can still be passed before `--`, and arguments after `--` are forwarded literally. For example: `pi-launch --tui --model my-model -- "Review these changes"`.
 
@@ -272,7 +272,7 @@ Tests cover:
 | M4-1 | The session builder opens only with `--tui`/`--TUI` and is skipped entirely otherwise, including after `--` | ✅ |
 | M4-2 | The builder preserves the approved layout, bullets, cursor styling, and subtitle | ✅ |
 | M4-3 | Confirmation tears down Blessed and launches one Pi; cancellation restores the terminal without launching | ✅ |
-| M4-4 | Launch options set session name, resume mode, in-memory sessions, and tool search; explicit CLI arguments take precedence | ✅ |
+| M4-4 | Launch options set session name, resume mode, in-memory sessions, tool search, and codemode; explicit CLI arguments take precedence | ✅ |
 | M4-5 | Passthrough and literal `--` arguments survive a builder launch and the printed relaunch command | ✅ |
 
 ## Limitations

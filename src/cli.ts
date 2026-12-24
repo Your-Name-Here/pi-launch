@@ -1400,10 +1400,13 @@ async function main(): Promise<void> {
   const ipcDir = join(tmpdir(), `pi-launch-ipc-${process.pid}-${Date.now()}`);
   
   const nativeArgs = [...initialNativeArgs, ...dashboardArgs];
+  const dashboardLocksForBuiltins = readDashboardLocks(nativeArgs);
   const builtinPaths = [
     ...(discoveredResources.builtinMcpEnabled ? ["builtin:mcp"] : []),
-    ...(options.tui && discoveredResources.builtinToolSearchEnabled && readDashboardLocks(nativeArgs).cliToolSearch
+    ...(options.tui && discoveredResources.builtinToolSearchEnabled && dashboardLocksForBuiltins.cliToolSearch
       ? ["builtin:tool-search"] : []),
+    ...(options.tui && discoveredResources.builtinCodemodeEnabled && dashboardLocksForBuiltins.cliCodemode
+      ? ["builtin:codemode"] : []),
   ];
   const relaunchArgv = dashboardArgs.length === 0 ? argv : [...launcherArgs, ...dashboardArgs, ...(separator < 0 ? [] : argv.slice(separator))];
 

@@ -17,15 +17,17 @@ export interface DashboardOptions {
   session: string;
   inMemory: boolean;
   toolSearch: boolean;
+  codemode: boolean;
 }
 
-export const defaultDashboardOptions = (): DashboardOptions => ({ mode: "new", name: "", session: "", inMemory: false, toolSearch: false });
+export const defaultDashboardOptions = (): DashboardOptions => ({ mode: "new", name: "", session: "", inMemory: false, toolSearch: false, codemode: false });
 
 export interface DashboardLocks {
   mode?: string;
   name?: string;
   tools?: string;
   cliToolSearch?: boolean;
+  cliCodemode?: boolean;
   cliInMemory?: boolean;
 }
 
@@ -48,9 +50,13 @@ export function readDashboardLocks(args: readonly string[]): DashboardLocks {
       case "--name": case "-n":
         locks.name = value || flag;
         break;
-      case "--tools": case "-t":
-        locks.cliToolSearch = value?.split(",").some((entry) => ["tool_search", "+tool_search"].includes(entry.trim())) ?? false;
-        // Fall through: the tool selection is controlled by the CLI.
+      case "--tools": case "-t": {
+        const entries = value?.split(",").map((entry) => entry.trim()) ?? [];
+        if (entries.some((entry) => ["tool_search", "+tool_search"].includes(entry))) locks.cliToolSearch = true;
+        if (entries.some((entry) => ["codemode", "+codemode"].includes(entry))) locks.cliCodemode = true;
+        locks.tools = flag;
+        break;
+      }
       case "--no-tools": case "-nt": case "--no-builtin-tools": case "-nbt": case "--exclude-tools": case "-xt":
         locks.tools = flag;
         break;
@@ -59,7 +65,12 @@ export function readDashboardLocks(args: readonly string[]): DashboardLocks {
   return locks;
 }
 
-export function dashboardPiArgs(options: DashboardOptions, locks: DashboardLocks, toolSearchAvailable: boolean): string[] {
+export function dashboardPiArgs(
+  options: DashboardOptions,
+  locks: DashboardLocks,
+  toolSearchAvailable: boolean,
+  codemodeAvailable = true,
+): string[] {
   const args: string[] = [];
   if (!locks.mode && options.inMemory) {
     args.push("--no-session");
@@ -78,6 +89,9 @@ export function dashboardPiArgs(options: DashboardOptions, locks: DashboardLocks
     }
   }
   if (!locks.name && options.name.trim()) args.push("--name", options.name.trim());
-  if (!locks.tools && toolSearchAvailable && options.toolSearch) args.push("--tools", "+tool_search");
+  const tools = [];
+  if (!locks.tools && toolSearchAvailable && options.toolSearch) tools.push("+tool_search");
+  if (!locks.tools && codemodeAvailable && options.codemode) tools.push("+codemode");
+  if (tools.length > 0) args.push("--tools", tools.join(","));
   return args;
 }
