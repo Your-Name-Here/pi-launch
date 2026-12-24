@@ -6,6 +6,8 @@ This project follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PA
 
 ## [Unreleased]
 
+## [0.5.0-alpha.1] - 2026-03-10
+
 - Added an opt-in Blessed full-screen session builder for selecting extensions, skills, and prompt templates.
 - Added interactive launch controls for new/continue/resume/open sessions, in-memory sessions, session names, tool search, and codemode in both the Blessed and Inquirer flows.
 - Added CLI-option locking so explicit Pi arguments take precedence over interactive controls, with cancellation preserving the current configuration.
