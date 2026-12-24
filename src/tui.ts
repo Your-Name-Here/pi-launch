@@ -67,7 +67,7 @@ export async function runSessionBuilder(
   try {
     return await new Promise<DashboardSelection | undefined>((resolve) => {
       let focusedPanel = 0;
-      let options = defaultDashboardOptions();
+      let options = defaultDashboardOptions(resources.codemodeDefault ?? false);
       const panels: Panel[] = [];
 
       function restyleRows(panel: Panel): void {
@@ -278,7 +278,7 @@ export async function runSessionBuilder(
         for (const entry of [...extensionItems, ...skillItems.values(), ...promptItems.values()]) {
           entry.checked = entry.initial;
         }
-        options = defaultDashboardOptions();
+        options = defaultDashboardOptions(resources.codemodeDefault ?? false);
         renderOptions();
         refreshDerivedPanels();
         [extensions, skills, prompts].forEach(updateLabel);

@@ -65,6 +65,8 @@ export interface DiscoveredResources {
   builtinMcpEnabled: boolean;
   builtinToolSearchEnabled: boolean;
   builtinCodemodeEnabled: boolean;
+  /** User-level default from Pi's settings.json, when explicitly configured. */
+  codemodeDefault?: boolean;
 }
 
 export type McpServerConfig = Record<string, unknown>;

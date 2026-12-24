@@ -14,6 +14,25 @@ export function resolveAgentDirectory(override = process.env.PI_CODING_AGENT_DIR
   return /^~[\\/]/.test(override) ? resolve(home(), override.slice(2)) : resolve(override);
 }
 
+export function readCodemodePreference(agentDir: string): boolean | undefined {
+  const settingsPath = join(agentDir, "settings.json");
+  try {
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { defaultTools?: unknown };
+    if (!Array.isArray(settings.defaultTools) || !settings.defaultTools.every((tool) => typeof tool === "string")) {
+      return undefined;
+    }
+    const tools = settings.defaultTools.map((tool) => tool.trim().toLowerCase());
+    if (tools.includes("+codemode") || tools.includes("codemode")) return true;
+    if (tools.includes("-codemode")) return false;
+    // An explicitly configured default tool list that omits codemode disables it.
+    return false;
+  } catch {
+    // Settings are user-owned and optional; malformed or unreadable settings must
+    // not prevent pi-launch from starting.
+    return undefined;
+  }
+}
+
 export function resolvePiInstallation(): { cliPath: string; installRoot: string } {
   const installRoot = resolve(home(), ".pi", "agent", "install");
   const currentFile = join(installRoot, "current-version");
@@ -76,6 +95,7 @@ export async function discoverResources(cwd: string, agentDir: string, projectTr
     builtinMcpEnabled: builtinEnabled("builtin:mcp"),
     builtinToolSearchEnabled: builtinEnabled("builtin:tool-search"),
     builtinCodemodeEnabled: builtinEnabled("builtin:codemode"),
+    codemodeDefault: readCodemodePreference(agentDir),
     skills: mapResources(resolved.skills, "skill"),
     prompts: mapResources(resolved.prompts, "prompt"),
   };
