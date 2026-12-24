@@ -1,6 +1,16 @@
 # pi-launch Guide
 
-This guide documents supported environments, interactive behavior, configuration, Pi passthrough, and verification details. For installation and a quick command reference, see the [README](../README.md).
+This guide documents supported environments, interactive behavior, configuration, Pi passthrough, and verification details. For a quick command reference, see the [README](../README.md).
+
+## Installation
+
+Install the published preview CLI from npm:
+
+```bash
+npm install --global pi-launch@next
+```
+
+pi-launch requires Node.js 20 or newer and an installed Pi agent. To build from source, see the development instructions in [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ## Supported environments
 

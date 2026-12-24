@@ -30,7 +30,7 @@ Pi (verified against 1.11.0) does not expose a public API for session-scoped ext
 Install the published CLI from npm:
 
 ```bash
-npm install --global pi-launch
+npm install --global pi-launch@next
 ```
 
 To build from source instead:
