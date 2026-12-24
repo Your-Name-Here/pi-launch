@@ -15,10 +15,18 @@ import type { SpawnOptions } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch, readdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import chalk from "chalk";
-import { checkbox, confirm, select } from "@inquirer/prompts";
+import { checkbox, confirm, input, select } from "@inquirer/prompts";
 import { getUserConfigPath, loadConfig, loadConfigWithSource, saveConfig } from "./config.js";
 import { showHelp, showVersion } from "./help.js";
-import { PI_VALUE_OPTIONS, readDashboardLocks } from "./launch-options.js";
+import {
+  dashboardPiArgs,
+  defaultDashboardOptions,
+  PI_VALUE_OPTIONS,
+  readDashboardLocks,
+  SESSION_MODES,
+  type DashboardLocks,
+  type DashboardOptions,
+} from "./launch-options.js";
 import { discoverResources, resolveAgentDirectory, resolvePiInstallation } from "./discovery.js";
 import { hideResourcesFromDeselectedPackages } from "./resource-filter.js";
 import { profileReferences, resolveProfileReferences } from "./profile-resources.js";
@@ -386,7 +394,8 @@ async function createProfile(
   console.log(chalk.bold(`\nCreating profile "${name}"`));
   console.log(chalk.gray("Select extensions, skills, and prompt templates for this profile (protected extensions will be added automatically)\n"));
 
-  const selected = await runInteractiveResourceSelection(resources, config);
+  const selected = await runInteractiveResourceSelection(resources, config, {}, false);
+  if (!selected) return;
   const selectedPaths = selected.extensions;
   
   // Filter out protected extensions from the profile (they're added automatically at launch)
@@ -435,7 +444,8 @@ async function editProfile(
   }
   console.log();
 
-  const selected = await runInteractiveResourceSelection(resources, config);
+  const selected = await runInteractiveResourceSelection(resources, config, {}, false);
+  if (!selected) return;
   const selectedPaths = selected.extensions;
   
   // Filter out protected extensions from the profile
@@ -652,10 +662,67 @@ async function selectResourcePaths(label: string, resources: DiscoveredResource[
   });
 }
 
+async function promptDashboardOptions(
+  resources: DiscoveredResources,
+  locks: DashboardLocks,
+): Promise<string[] | undefined> {
+  let options: DashboardOptions = defaultDashboardOptions(resources.codemodeDefault ?? false, resources.toolSearchDefault ?? false);
+  try {
+    if (!locks.mode) {
+      options.inMemory = await confirm({
+        message: "Use an in-memory session?",
+        default: options.inMemory,
+      });
+      if (!options.inMemory) {
+        options.mode = await select({
+          message: "Session mode:",
+          choices: SESSION_MODES.map(({ value, label }) => ({ name: label, value })),
+          default: options.mode,
+        });
+      }
+    } else {
+      options.inMemory = !!locks.cliInMemory;
+    }
+
+    if (!locks.name) {
+      options.name = await input({ message: "Session name (optional):", default: options.name });
+    }
+    if (!locks.mode && !options.inMemory && options.mode === "open") {
+      options.session = await input({ message: "Existing session ID:", default: options.session });
+    }
+    if (!locks.tools && resources.builtinToolSearchEnabled) {
+      options.toolSearch = await confirm({
+        message: "Enable tool search?",
+        default: options.toolSearch,
+      });
+    }
+    if (!locks.tools && resources.builtinCodemodeEnabled) {
+      options.codemode = await confirm({
+        message: "Enable codemode?",
+        default: options.codemode,
+      });
+    }
+    while (true) {
+      try {
+        return dashboardPiArgs(options, locks, resources.builtinToolSearchEnabled, resources.builtinCodemodeEnabled);
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes("existing session ID")) throw error;
+        console.log(chalk.yellow(error.message));
+        options.session = await input({ message: "Existing session ID:", default: options.session });
+      }
+    }
+  } catch {
+    console.log(chalk.yellow("\nSelection cancelled."));
+    return undefined;
+  }
+}
+
 async function runInteractiveResourceSelection(
   resources: DiscoveredResources,
   config: LauncherConfig,
-): Promise<CustomSessionSelection> {
+  locks: DashboardLocks = {},
+  includeLaunchOptions = true,
+): Promise<(CustomSessionSelection & { piArgs: string[] }) | undefined> {
   const extensions = await runInteractiveSelection(resources.extensions, config);
 
   const skillsFilter = hideResourcesFromDeselectedPackages(resources.skills, resources.extensions, extensions);
@@ -668,7 +735,11 @@ async function runInteractiveResourceSelection(
   printHiddenResources("prompt template", promptsFilter.removed);
   const prompts = await selectResourcePaths("prompt templates", promptsFilter.kept);
 
-  return { extensions, skills, prompts };
+  if (!includeLaunchOptions) return { extensions, skills, prompts, piArgs: [] };
+  console.log(chalk.bold("\nLaunch Options"));
+  const piArgs = await promptDashboardOptions(resources, locks);
+  if (!piArgs) return undefined;
+  return { extensions, skills, prompts, piArgs };
 }
 
 /**
@@ -1288,7 +1359,8 @@ async function main(): Promise<void> {
   }
 
   const initialNativeArgs = [...options.nativeArgs, ...(options.sessionId ? ["--session-id", options.sessionId] : [])];
-  const dashboardLocks = options.tui ? readDashboardLocks(initialNativeArgs) : {};
+  const interactiveFlow = options.tui || options.select || (options.extensions.length === 0 && !options.minimal && !options.profile);
+  const dashboardLocks = interactiveFlow ? readDashboardLocks(initialNativeArgs) : {};
   let dashboardArgs: string[] = [];
   let selectedPaths: string[];
   let selectedResources: ResourceSelection = {};
@@ -1329,9 +1401,11 @@ async function main(): Promise<void> {
       const tuiSelection = options.tui
         ? await (await import("./tui.js")).runSessionBuilder(discoveredResources, config.protectedExtensions, dashboardLocks)
         : undefined;
-      const selected = options.tui ? tuiSelection : await runInteractiveResourceSelection(discoveredResources, config);
-      if (!selected) return; // Blessed has already restored the terminal.
-      dashboardArgs = tuiSelection?.piArgs ?? [];
+      const selected = options.tui
+        ? tuiSelection
+        : await runInteractiveResourceSelection(discoveredResources, config, dashboardLocks);
+      if (!selected) return; // The interactive flow has already restored or preserved the terminal.
+      dashboardArgs = selected.piArgs ?? [];
       selectedPaths = selected.extensions;
       selectedResources = { skills: selected.skills, prompts: selected.prompts };
       effectiveProfileName = undefined;
@@ -1401,9 +1475,9 @@ async function main(): Promise<void> {
   const dashboardLocksForBuiltins = readDashboardLocks(nativeArgs);
   const builtinPaths = [
     ...(discoveredResources.builtinMcpEnabled ? ["builtin:mcp"] : []),
-    ...(options.tui && discoveredResources.builtinToolSearchEnabled && dashboardLocksForBuiltins.cliToolSearch
+    ...(discoveredResources.builtinToolSearchEnabled && dashboardLocksForBuiltins.cliToolSearch
       ? ["builtin:tool-search"] : []),
-    ...(options.tui && discoveredResources.builtinCodemodeEnabled && dashboardLocksForBuiltins.cliCodemode
+    ...(discoveredResources.builtinCodemodeEnabled && dashboardLocksForBuiltins.cliCodemode
       ? ["builtin:codemode"] : []),
   ];
   const relaunchArgv = dashboardArgs.length === 0 ? argv : [...launcherArgs, ...dashboardArgs, ...(separator < 0 ? [] : argv.slice(separator))];

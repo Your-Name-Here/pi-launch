@@ -33,12 +33,13 @@ writeFileSync(join(root, "mcp.json"), JSON.stringify(mcp));
 writeFileSync(join(root, "settings.json"), JSON.stringify({ theme: "tokyo-night" }));
 writeFileSync(join(root, "restart-extension.ts"), "");
 
-function run(args, key, { restart = false, mcpDisabled = false } = {}) {
+function run(args, key, { restart = false, mcpDisabled = false, inquirerOptions } = {}) {
   const result = spawnSync(process.execPath, ["--import", pathToFileURL(resolve("test/fixtures/tui-preload.mjs")).href, resolve("dist/cli.js"), ...args], {
     cwd: root,
     env: {
       ...process.env, PI_CODING_AGENT_DIR: root, TUI_TEST_ROOT: root, TUI_TEST_KEY: key ?? "",
       TUI_TEST_RESTART: restart ? "1" : "", TUI_TEST_MCP_DISABLED: mcpDisabled ? "1" : "",
+      TUI_TEST_INQUIRER_OPTIONS: inquirerOptions ? JSON.stringify(inquirerOptions) : "",
     },
     encoding: "utf8",
     timeout: 15000,
@@ -67,6 +68,26 @@ test("Blessed is opt-in and neither alias is parsed after --", () => {
     if (args[0] === "--tUi") assert.ok(child.args.includes("--tUi"));
     if (args[0] === "--") assert.deepEqual(child.args.slice(-args.length), args);
   }
+});
+
+test("Inquirer --select exposes dashboard launch options and forwards generated Pi arguments", () => {
+  const result = run(["--select"], undefined, {
+    inquirerOptions: { mode: "continue", name: "Inquirer session", toolSearch: true, codemode: true },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const child = childResult(result.stdout);
+  assertNormalAgent(child);
+  const separator = child.args.indexOf("--");
+  const native = child.args.slice(0, separator);
+  const dashboardAt = native.indexOf("--continue");
+  assert.deepEqual(native.slice(dashboardAt, dashboardAt + 5), [
+    "--continue", "--name", "Inquirer session", "--tools", "+tool_search,+codemode",
+  ]);
+  assert.ok(native.includes("/extensions/locked.ts"));
+  assert.ok(native.includes("--skill") && native.includes("/skills/skill.md"));
+  assert.ok(native.includes("--prompt-template") && native.includes("/prompts/prompt.md"));
+  assert.ok(native.includes("builtin:tool-search"));
+  assert.ok(native.includes("builtin:codemode"));
 });
 
 test("CLI help advertises the opt-in builder without importing Blessed", () => {

@@ -44,9 +44,10 @@ register("./cli-loader.mjs", { parentURL: import.meta.url });
         };`);
     }
     if (specifier === "@inquirer/prompts") return fakeModule(`
-      export const select = async () => { console.log('Inquirer profiles'); return '__CUSTOM__'; };
+      export const select = async ({message}) => message === 'How would you like to launch Pi?' ? (console.log('Inquirer profiles'), '__CUSTOM__') : 'new';
       export const checkbox = async ({choices}) => { console.log('Inquirer resources'); return choices.map(({value}) => value); };
-      export const confirm = async () => false;`);
+      export const confirm = async () => false;
+      export const input = async () => '';`);
     return nextResolve(specifier, context);
   },
 }); */

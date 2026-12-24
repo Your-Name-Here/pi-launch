@@ -6,6 +6,13 @@ This project follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PA
 
 ## [Unreleased]
 
+- Added an opt-in Blessed full-screen session builder for selecting extensions, skills, and prompt templates.
+- Added interactive launch controls for new/continue/resume/open sessions, in-memory sessions, session names, tool search, and codemode in both the Blessed and Inquirer flows.
+- Added CLI-option locking so explicit Pi arguments take precedence over interactive controls, with cancellation preserving the current configuration.
+- Preserved Pi CLI arguments and their ordering when forwarding launcher commands.
+- Made profiles portable across machines using stable resource identifiers, with migration support for legacy path-based profiles.
+- Made the session builder honor Pi's configured default tool-search and codemode settings.
+- Made `--help` and `--version` work without Pi installed or network access; added configuration and environment controls for version checks.
 - Added contributor, security, issue-reporting, and release-process documentation.
 
 ## Version history
