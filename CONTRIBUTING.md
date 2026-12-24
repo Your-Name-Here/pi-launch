@@ -33,6 +33,18 @@ For a type-only check:
 npm run check
 ```
 
+To generate the coverage summary and enforce the thresholds for core logic:
+
+```bash
+npm run coverage
+```
+
+The coverage command instruments the compiled sources with `c8`, writes an
+LCOV report to `coverage/`, and enforces at least 80% statement, line, and
+function coverage plus 70% branch coverage for configuration, launch-option,
+profile, and resource-filter logic. CLI orchestration and terminal rendering
+remain covered by integration tests but are not part of these strict thresholds.
+
 Tests use Node's built-in test runner. Add or update tests in `test/` for behavior changes. Interactive terminal behavior may also require manual verification in a real TTY.
 
 ## Making changes
