@@ -19,10 +19,12 @@ export interface LoadedConfig {
 
 export function loadConfigWithSource(moduleDir = dirname(fileURLToPath(import.meta.url))): LoadedConfig {
   const localConfigPath = resolve(moduleDir, "..", "config.json");
+  const configuredPath = process.env.PI_LAUNCH_CONFIG;
   const userConfigPath = getUserConfigPath();
   const defaultConfigPath = resolve(moduleDir, "..", "config.default.json");
 
   const candidates: Array<{ path: string; source: "local" | "user" | "default" }> = [
+    ...(configuredPath ? [{ path: resolve(configuredPath), source: "local" as const }] : []),
     { path: localConfigPath, source: "local" },
     { path: userConfigPath, source: "user" },
     { path: defaultConfigPath, source: "default" },
@@ -55,7 +57,8 @@ export function loadConfig(moduleDir = dirname(fileURLToPath(import.meta.url))):
 
 export function saveConfig(config: LauncherConfig, moduleDir = dirname(fileURLToPath(import.meta.url))): void {
   const localConfigPath = resolve(moduleDir, "..", "config.json");
-  const configPath = existsSync(localConfigPath) ? localConfigPath : getUserConfigPath();
+  const configuredPath = process.env.PI_LAUNCH_CONFIG ? resolve(process.env.PI_LAUNCH_CONFIG) : undefined;
+  const configPath = configuredPath ?? (existsSync(localConfigPath) ? localConfigPath : getUserConfigPath());
   mkdirSync(dirname(configPath), { recursive: true });
   writeFileSync(configPath, JSON.stringify(config, null, 2));
 }

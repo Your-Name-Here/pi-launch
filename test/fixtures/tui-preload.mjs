@@ -1,12 +1,13 @@
 // Isolate CLI routing from machine-local Pi and Inquirer state. The Blessed
 // dashboard and managed launch path still run; the child only records inputs.
-import { registerHooks } from "node:module";
+import { register } from "node:module";
 import { PassThrough } from "node:stream";
 import { join } from "node:path";
 
 const fakeModule = (source) => ({ url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true });
 const fixture = process.env.TUI_TEST_ROOT;
-registerHooks({
+register("./cli-loader.mjs", { parentURL: import.meta.url });
+/* registerHooks({
   resolve(specifier, context, nextResolve) {
     if (!context.parentURL?.endsWith("/dist/cli.js")) return nextResolve(specifier, context);
     if (specifier === "./tui.js") {
@@ -48,9 +49,10 @@ registerHooks({
       export const confirm = async () => false;`);
     return nextResolve(specifier, context);
   },
-});
+}); */
 
 if (process.env.TUI_TEST_KEY) {
+  console.log("TUI imported");
   const { default: blessed } = await import("blessed");
   const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode(raw) { this.isRaw = raw; } });
   const output = Object.assign(new PassThrough(), { isTTY: true, columns: 150, rows: 45 });
