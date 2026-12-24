@@ -16,6 +16,8 @@
   },
   "files": [
     "dist",
+    "extensions",
+    "config.default.json",
     "README.md",
     "docs",
     "LICENSE",
@@ -29,9 +31,11 @@
     "build": "tsc -p tsconfig.json",
     "prepack": "npm run build",
     "test": "npm run build && node --test test/*.test.js",
-    "check": "tsc -p tsconfig.json --noEmit"
+    "check": "tsc -p tsconfig.json --noEmit",
+    "check:package": "node test/package.test.js"
   },
   "dependencies": {
+    "@earendil-works/pi-tui": "^1.11.0",
     "@inquirer/prompts": "^7.0.0",
     "blessed": "^0.1.81",
     "chalk": "^5.3.0"

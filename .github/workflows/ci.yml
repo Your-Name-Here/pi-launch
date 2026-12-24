@@ -36,3 +36,5 @@ jobs:
         run: npm run build
       - name: Test
         run: npm test
+      - name: Verify npm package contents
+        run: npm run check:package
