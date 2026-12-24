@@ -43,6 +43,8 @@ export interface PackageInstallFailure {
 }
 
 export interface DiscoveredResource {
+  /** Stable, cross-platform reference persisted in profiles. */
+  stableId: string;
   identifier: string;
   displayName: string;
   source: string;

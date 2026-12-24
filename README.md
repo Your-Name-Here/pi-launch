@@ -134,9 +134,9 @@ Configuration is global by default: on Windows use `%APPDATA%\pi-launch\config.j
   "profiles": {
     "work": {
       "name": "work",
-      "extensions": ["C:\\Users\\Cody\\.pi\\agent\\extensions\\plan-mode\\index.ts"],
-      "skills": ["C:\\Users\\Cody\\.pi\\agent\\skills\\align-docs\\SKILL.md"],
-      "prompts": ["C:\\Users\\Cody\\.pi\\agent\\prompts\\plan-goal.md"]
+      "extensions": ["top-level:user:extension:plan-mode"],
+      "skills": ["top-level:user:skill:align-docs"],
+      "prompts": ["top-level:user:prompt:plan-goal"]
     }
   }
 }
@@ -189,11 +189,19 @@ Profiles are named, reusable resource selections stored in the same global `conf
 - **Edit**: `pi-launch --edit-profile <name>` opens independent selectors for the profile's resources
 - **Delete**: `pi-launch --delete-profile <name>` prompts for confirmation then deletes the profile
 
-Profiles persist across launcher invocations. Invalid profiles or unresolved extensions prevent launching (fail closed).
+Profiles persist across launcher invocations using portable resource identifiers rather than absolute filesystem paths. Package resources use their package source and path within the package; top-level resources use their scope, type, and identifier. Existing path-based profiles are migrated automatically when their resources can be discovered. Missing or ambiguous resources fail closed with an actionable diagnostic.
 
 ### Interactive Selection
 
 Run `pi-launch --select` (or `pi-launch` with arguments) to open the interactive checkbox menus. Running `pi-launch` with no arguments first shows saved profiles as color-coded launch choices, followed by options to launch Pi with all extensions or build a custom session:
+
+![pi-launch initial launch list](docs/images/initial-launch-list.png)
+
+*Initial launch list shown when `--tui` is not passed.*
+
+![pi-launch extension selection](docs/images/extension-selection.png)
+
+*Extension selection screen.*
 
 - **Navigation**: ↑/↓ arrows
 - **Toggle**: Space bar
@@ -208,6 +216,10 @@ Run `pi-launch --select` (or `pi-launch` with arguments) to open the interactive
 ### Full-screen session builder (opt-in)
 
 Run `pi-launch --tui` (or `pi-launch --TUI`) instead of `pi-launch --select` to open the Blessed dashboard. It shows extensions, skills, and prompt templates with live counts and a preview of what will load. Without either flag, the launcher uses the Inquirer menus.
+
+![pi-launch base TUI](docs/images/base-tui.png)
+
+*Base TUI session builder.*
 
 Use ↑/↓ to move, Space to toggle or edit, Tab/Shift+Tab to switch panels, and `r` to reset. Enter launches Pi; when editing a text field, Enter saves the field without launching. `q`, Esc, or Ctrl+C cancels the builder when you’re not editing. Protected extensions remain enabled, and the same package filtering applies to skills and prompts.
 

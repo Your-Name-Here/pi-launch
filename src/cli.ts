@@ -21,6 +21,7 @@ import { showHelp, showVersion } from "./help.js";
 import { PI_VALUE_OPTIONS, readDashboardLocks } from "./launch-options.js";
 import { discoverResources, resolveAgentDirectory, resolvePiInstallation } from "./discovery.js";
 import { hideResourcesFromDeselectedPackages } from "./resource-filter.js";
+import { profileReferences, resolveProfileReferences } from "./profile-resources.js";
 import { checkForPiUpdate } from "./update-check.js";
 import type {
   CustomSessionSelection,
@@ -266,22 +267,6 @@ async function resolveExtensionPaths(
 }
 
 /**
- * Validate that all extension paths in a profile exist in discovered extensions.
- */
-function validateProfileExtensions(
-  profilePaths: string[],
-  discovered: DiscoveredExtension[],
-): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
-  for (const path of profilePaths) {
-    if (!discovered.some((ext) => ext.path === path)) {
-      errors.push(`Extension path not found in discovered extensions: ${path}`);
-    }
-  }
-  return { valid: errors.length === 0, errors };
-}
-
-/**
  * Select an extension for protection management.
  */
 async function selectProtectedExtensions(
@@ -367,7 +352,7 @@ function listProfiles(config: LauncherConfig, discovered: DiscoveredExtension[])
   for (const [name, profile] of Object.entries(config.profiles)) {
     console.log(chalk.cyan("  ▶ ") + chalk.bold(name));
     for (const extPath of profile.extensions) {
-      const ext = discovered.find((e) => e.path === extPath);
+      const ext = discovered.find((e) => e.path === extPath || e.stableId === extPath);
       if (ext) {
         const isProtected = config.protectedExtensions.includes(ext.identifier);
         const protectedMark = isProtected ? chalk.cyan(" ●") : "";
@@ -413,9 +398,9 @@ async function createProfile(
   
   config.profiles[name] = {
     name,
-    extensions: profileExtensions,
-    skills: selected.skills,
-    prompts: selected.prompts,
+    extensions: profileReferences(discovered, profileExtensions),
+    skills: profileReferences(resources.skills, selected.skills),
+    prompts: profileReferences(resources.prompts, selected.prompts),
   };
   
   saveConfig(config);
@@ -441,7 +426,7 @@ async function editProfile(
   console.log(chalk.bold(`\nEditing profile "${name}"`));
   console.log(chalk.gray("Current extensions:"));
   for (const extPath of profile.extensions) {
-    const ext = discovered.find((e) => e.path === extPath);
+    const ext = discovered.find((e) => e.path === extPath || e.stableId === extPath);
     if (ext) {
       console.log("  " + chalk.white(ext.identifier) + chalk.gray("  →  ") + chalk.dim(ext.path));
     } else {
@@ -460,9 +445,9 @@ async function editProfile(
   
   const profileExtensions = selectedPaths.filter((p) => !protectedPaths.includes(p));
   
-  profile.extensions = profileExtensions;
-  profile.skills = selected.skills;
-  profile.prompts = selected.prompts;
+  profile.extensions = profileReferences(discovered, profileExtensions);
+  profile.skills = profileReferences(resources.skills, selected.skills);
+  profile.prompts = profileReferences(resources.prompts, selected.prompts);
   saveConfig(config);
   console.log(chalk.green(`\nProfile "${name}" updated with ${profileExtensions.length} extension(s).`));
 }
@@ -508,13 +493,11 @@ function getProfileExtensions(
     process.exit(1);
   }
 
-  // Validate profile extensions exist
-  const validation = validateProfileExtensions(profile.extensions, discovered);
-  if (!validation.valid) {
-    console.error(chalk.red(`Profile "${profileName}" has invalid extensions:`));
-    for (const err of validation.errors) {
-      console.error(chalk.red("  ") + err);
-    }
+  let resolvedProfile: { paths: string[]; identifiers: string[] };
+  try {
+    resolvedProfile = resolveProfileReferences(profile.extensions, discovered, "extensions")!;
+  } catch (error) {
+    console.error(chalk.red(`Profile "${profileName}" cannot be launched: ${(error as Error).message}`));
     process.exit(1);
   }
 
@@ -523,8 +506,13 @@ function getProfileExtensions(
     .map((id) => discovered.find((ext) => ext.identifier === id)?.path)
     .filter((p): p is string => !!p);
 
-  // Combine profile extensions with protected (deduplicate)
-  return [...new Set([...profile.extensions, ...protectedPaths])];
+  // Migrate legacy absolute paths after resolving them on this machine.
+  if (profile.extensions.some((reference, index) => reference !== resolvedProfile.identifiers[index])) {
+    profile.extensions = resolvedProfile.identifiers;
+    saveConfig(config);
+    console.log(chalk.gray(`Migrated profile "${profileName}" to portable resource identifiers.`));
+  }
+  return [...new Set([...resolvedProfile.paths, ...protectedPaths])];
 }
 
 function hasLegacyMcpSettings(profile: Profile | undefined): boolean {
@@ -544,20 +532,19 @@ function getProfileResources(
 ): ResourceSelection {
   const profile = config.profiles[profileName];
   if (!profile) return {};
-  const validate = (paths: string[] | undefined, available: DiscoveredResource[], label: string) => {
-    if (paths === undefined) return undefined;
-    const known = new Set(available.map((resource) => resource.path));
-    const missing = paths.filter((path) => !known.has(path));
-    if (missing.length > 0) {
-      console.error(chalk.red(`Profile "${profileName}" has invalid ${label}: ${missing.join(", ")}`));
-      process.exit(1);
-    }
-    return paths;
-  };
-  return {
-    skills: validate(profile.skills, resources.skills, "skills"),
-    prompts: validate(profile.prompts, resources.prompts, "prompt templates"),
-  };
+  let skillsResult;
+  let promptsResult;
+  try {
+    skillsResult = profile.skills === undefined ? undefined : resolveProfileReferences(profile.skills, resources.skills, "skills");
+    promptsResult = profile.prompts === undefined ? undefined : resolveProfileReferences(profile.prompts, resources.prompts, "prompt templates");
+  } catch (error) {
+    console.error(chalk.red(`Profile "${profileName}" cannot be launched: ${(error as Error).message}`));
+    process.exit(1);
+  }
+  if (skillsResult && profile.skills?.some((reference, index) => reference !== skillsResult.identifiers[index])) profile.skills = skillsResult.identifiers;
+  if (promptsResult && profile.prompts?.some((reference, index) => reference !== promptsResult.identifiers[index])) profile.prompts = promptsResult.identifiers;
+  if (skillsResult || promptsResult) saveConfig(config);
+  return { skills: skillsResult?.paths, prompts: promptsResult?.paths };
 }
 
 /**
@@ -780,9 +767,15 @@ function setupIpcDirectory(
   // Write config for the companion extension
   const companionConfig = {
     protectedExtensions: config.protectedExtensions,
-    profiles: Object.fromEntries(Object.entries(config.profiles).flatMap(([name, profile]) =>
-      Array.isArray(profile?.extensions) ? [[name, { extensions: profile.extensions }]] : [],
-    )),
+    profiles: Object.fromEntries(Object.entries(config.profiles).flatMap(([name, profile]) => {
+      if (!Array.isArray(profile?.extensions)) return [];
+      try {
+        const resolved = resolveProfileReferences(profile.extensions, discovered, "extensions");
+        return [[name, { extensions: resolved?.paths ?? [] }]];
+      } catch {
+        return [[name, { extensions: profile.extensions }]];
+      }
+    })),
   };
   writeFileSync(join(ipcDir, "config.json"), JSON.stringify(companionConfig, null, 2));
   

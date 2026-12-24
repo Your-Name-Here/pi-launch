@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { DiscoveredExtension, DiscoveredResource, DiscoveredResources, PackageManagerType, ResolvedResource, SettingsManagerConstructor } from "./types.js";
@@ -46,6 +46,7 @@ async function loadPiSdk(): Promise<{
 
 function mapResources(resources: ResolvedResource[], kind: "extension" | "skill" | "prompt"): DiscoveredResource[] {
   return resources.filter((resource) => resource.enabled).map((resource) => ({
+    stableId: generateStableResourceIdentifier(resource, kind),
     identifier: generateResourceIdentifier(resource, kind),
     displayName: generateDisplayName(resource),
     source: resource.metadata.source,
@@ -111,6 +112,19 @@ function generateExtensionIdentifier(ext: ResolvedResource): string {
   }
   const fileName = ext.path.split(/[\\/]/).pop() || "";
   return fileName.replace(/\.ts$/, "").replace(/\.js$/, "");
+}
+
+function generateStableResourceIdentifier(resource: ResolvedResource, kind: "extension" | "skill" | "prompt"): string {
+  const identifier = generateResourceIdentifier(resource, kind);
+  if (resource.metadata.origin === "package") {
+    const root = resource.metadata.packageRoot ?? resource.metadata.baseDir;
+    if (root) {
+      const relativePath = relative(root, resource.path).replace(/\\/g, "/");
+      return `package:${resource.metadata.source}:${relativePath}`;
+    }
+    return `package:${resource.metadata.source}:${identifier}`;
+  }
+  return `top-level:${resource.metadata.scope}:${kind}:${identifier}`;
 }
 
 function generateDisplayName(ext: ResolvedResource): string {
