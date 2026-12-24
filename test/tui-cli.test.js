@@ -144,6 +144,83 @@ test("Inquirer --select exposes dashboard launch options and forwards generated 
   assert.ok(native.includes("builtin:codemode"));
 });
 
+test("Inquirer launch flow uses new-session defaults without adding dashboard flags", () => {
+  const result = run(["--select"]);
+  assert.equal(result.status, 0, result.stderr);
+  const child = childResult(result.stdout);
+  assertNormalAgent(child);
+  const separator = child.args.indexOf("--");
+  const native = child.args.slice(0, separator);
+  assert.ok(!native.includes("--continue"));
+  assert.ok(!native.includes("--resume"));
+  assert.ok(!native.includes("--session"));
+  assert.ok(!native.includes("--no-session"));
+  assert.ok(!native.includes("--name"));
+  assert.ok(!native.includes("--tools"));
+});
+
+test("Inquirer launch flow supports in-memory sessions and session names", () => {
+  const result = run(["--select"], undefined, {
+    inquirerOptions: { inMemory: true, name: "Scratch session", toolSearch: true, codemode: true },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const child = childResult(result.stdout);
+  assertNormalAgent(child);
+  const native = child.args.slice(0, child.args.indexOf("--"));
+  const at = native.indexOf("--no-session");
+  assert.deepEqual(native.slice(at, at + 5), [
+    "--no-session", "--name", "Scratch session", "--tools", "+tool_search,+codemode",
+  ]);
+});
+
+test("Inquirer launch flow supports resume and open-by-session-ID modes", () => {
+  for (const [mode, expected] of [["resume", ["--resume"]], ["open", ["--session", "existing-session"]]]) {
+    const result = run(["--select"], undefined, {
+      inquirerOptions: { mode, session: "existing-session" },
+    });
+    assert.equal(result.status, 0, `${mode}: ${result.stderr}`);
+    const child = childResult(result.stdout);
+    assertNormalAgent(child);
+    const native = child.args.slice(0, child.args.indexOf("--"));
+    const at = native.indexOf(expected[0]);
+    assert.deepEqual(native.slice(at, at + expected.length), expected);
+  }
+});
+
+test("Inquirer recovers from an invalid session ID before launching Pi", () => {
+  const result = run(["--select"], undefined, {
+    inquirerOptions: { mode: "open", sessionInputs: ["bad-session.jsonl", "recovered-session"] },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /not a file path/);
+  const child = childResult(result.stdout);
+  const native = child.args.slice(0, child.args.indexOf("--"));
+  assert.deepEqual(native.slice(native.indexOf("--session"), native.indexOf("--session") + 2), ["--session", "recovered-session"]);
+});
+
+test("Inquirer cancellation does not launch Pi", () => {
+  const result = run(["--select"], undefined, { inquirerOptions: { cancelAt: "name" } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /Starting Pi|Pi child:/);
+});
+
+test("Inquirer launch options never override explicit CLI controls", () => {
+  const result = run(["--select", "--continue", "--name", "CLI name", "--tools", "read"], undefined, {
+    inquirerOptions: { inMemory: true, mode: "resume", name: "prompt name", toolSearch: true, codemode: true },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const child = childResult(result.stdout);
+  assertNormalAgent(child);
+  const native = child.args.slice(0, child.args.indexOf("--"));
+  assert.ok(native.includes("--continue"));
+  assert.ok(native.includes("CLI name"));
+  assert.ok(native.includes("read"));
+  assert.ok(!native.includes("--no-session"));
+  assert.ok(!native.includes("--resume"));
+  assert.ok(!native.includes("+tool_search"));
+  assert.ok(!native.includes("+codemode"));
+});
+
 test("CLI help advertises the opt-in builder without importing Blessed", () => {
   const result = run(["--help"]);
   assert.equal(result.status, 0, result.stderr);
