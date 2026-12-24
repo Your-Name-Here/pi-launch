@@ -34,6 +34,14 @@ npm run build
 npm link  # optional, makes `pi-launch` available globally
 ```
 
+## Project governance and security
+
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) explains development, testing, and pull-request practices.
+- [`SECURITY.md`](SECURITY.md) explains private vulnerability reporting and the trust boundaries of this launcher.
+- [`CHANGELOG.md`](CHANGELOG.md) documents the versioning policy and release process.
+
+**Security boundary:** pi-launch executes Pi and user-installed or discovered extensions, skills, prompt templates, and packages with the current user's permissions. It is not a sandbox. Review resources before selecting them and do not run untrusted code in a directory containing sensitive data.
+
 ## Usage
 
 ```bash
