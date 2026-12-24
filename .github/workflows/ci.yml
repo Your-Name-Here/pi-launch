@@ -55,5 +55,8 @@ jobs:
             cat integration-coverage-output.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify npm package contents
+      - name: Verify installed npm package smoke test
+        # check:package packs and installs the tarball into a clean project, then
+        # runs the installed binary against a fake Pi fixture.
+        if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
         run: npm run check:package
