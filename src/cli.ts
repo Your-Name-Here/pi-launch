@@ -52,7 +52,6 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
     "--profile",
     "--protect",
     "--unprotect",
-    "--session-id",
     "--create-profile",
     "--edit-profile",
     "--delete-profile",
@@ -126,9 +125,6 @@ function parseCliArgs(argv: string[]): LauncherOptions & { nativeArgs: string[] 
           break;
         case "--unprotect":
           unprotect = value;
-          break;
-        case "--session-id":
-          sessionId = value;
           break;
         case "--create-profile":
           createProfile = value;
@@ -1360,7 +1356,10 @@ async function main(): Promise<void> {
     // No explicit extensions, no interactive mode, no minimal - normal passthrough
     // For backwards compatibility, but with companion extension this shouldn't happen
     // unless user explicitly bypasses it
-    const piArgs = buildPiArgs([], options.passthrough, options.sessionId ? ["--session-id", options.sessionId] : []);
+    const piArgs = buildPiArgs([], options.passthrough, [
+      ...options.nativeArgs,
+      ...(options.sessionId ? ["--session-id", options.sessionId] : []),
+    ]);
     const result = spawn(process.execPath, [cliPath, ...piArgs], {
       stdio: "inherit",
       env: { ...process.env },

@@ -135,6 +135,27 @@ test("dashboard launch options reach Pi before the literal separator and load to
   assert.doesNotMatch(relaunch, /--session-id/);
 });
 
+test("direct launches preserve Pi arguments and their ordering exactly", () => {
+  const args = [
+    "--profile", "work",
+    "--provider", "anthropic", "--model", "model with spaces",
+    "-p", "prompt with spaces", "--verbose", "--verbose", "--session", "session-id",
+    "--", "literal --flag", "quoted value", "",
+  ];
+  const result = run(args);
+  assert.equal(result.status, 0, result.stderr);
+  const child = childResult(result.stdout);
+  assertNormalAgent(child);
+  const separator = child.args.indexOf("--");
+  const firstExtension = child.args.indexOf("-e");
+  assert.deepEqual(child.args.slice(0, firstExtension), [
+    "--no-extensions", "--provider", "anthropic", "--model", "model with spaces",
+    "-p", "prompt with spaces", "--verbose", "--verbose", "--session", "session-id",
+  ]);
+  assert.ok(child.args.includes("builtin:mcp"));
+  assert.deepEqual(child.args.slice(separator), ["--", "literal --flag", "quoted value", ""]);
+});
+
 test("dashboard never overwrites explicit session name, session mode or tool options", () => {
   const result = run(["--tui", "--session-id", "abc", "-n", "CLI name", "-t", "read"], "options-locked");
   assert.equal(result.status, 0, result.stderr);
@@ -143,7 +164,7 @@ test("dashboard never overwrites explicit session name, session mode or tool opt
   assert.ok(!child.args.includes("--no-session"));
   assert.ok(!child.args.includes("builtin:tool-search"));
   assert.ok(!child.args.includes("--tools"));
-  assert.deepEqual(child.args.slice(1, 7), ["-n", "CLI name", "-t", "read", "--session-id", "abc"]);
+  assert.deepEqual(child.args.slice(1, 7), ["--session-id", "abc", "-n", "CLI name", "-t", "read"]);
 });
 
 test("companion restart resumes with the same agent configuration and native arguments", () => {
