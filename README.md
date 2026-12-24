@@ -27,12 +27,23 @@ Pi (verified against 1.11.0) does not expose a public API for session-scoped ext
 
 ## Installation
 
+Install the published CLI from npm:
+
 ```bash
+npm install --global pi-launch
+```
+
+To build from source instead:
+
+```bash
+git clone https://github.com/Your-Name-Here/pi-launch.git
 cd pi-launch
 npm install
 npm run build
 npm link  # optional, makes `pi-launch` available globally
 ```
+
+The project is distributed both as source on GitHub and as an npm package. The npm package includes the compiled CLI, documentation, and MIT license.
 
 ## Project governance and security
 

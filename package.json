@@ -1,14 +1,32 @@
 {
   "name": "pi-launch",
   "version": "0.4.0",
-  "private": true,
   "description": "Launch Pi with an explicit extension selection",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Your-Name-Here/pi-launch.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Your-Name-Here/pi-launch/issues"
+  },
+  "homepage": "https://github.com/Your-Name-Here/pi-launch#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "type": "module",
   "bin": {
     "pi-launch": "dist/cli.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
     "test": "npm run build && node --test test/*.test.js",
     "check": "tsc -p tsconfig.json --noEmit"
   },
