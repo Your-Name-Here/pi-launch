@@ -108,6 +108,8 @@ export interface Profile extends ResourceSelection {
 }
 
 export interface LauncherConfig {
+  /** Check npm for newer Pi releases before launching Pi. */
+  checkForUpdates: boolean;
   autoUpdate: boolean;
   protectedExtensions: string[];
   theme: string;

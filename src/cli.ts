@@ -1141,11 +1141,24 @@ async function main(): Promise<void> {
   const separator = argv.indexOf("--");
   const launcherArgs = separator < 0 ? argv : argv.slice(0, separator);
   const tuiFlag = launcherArgs.find((arg) => TUI_FLAGS.has(arg));
-  const tuiOptions = tuiFlag ? parseCliArgs(argv) : undefined;
+  const parsedOptions = parseCliArgs(argv);
+
+  // These commands are fully local to pi-launch. Handle them before loading
+  // Pi's installation, config, discovery graph, or performing any network I/O.
+  if (parsedOptions.help) {
+    showHelp();
+    return;
+  }
+  if (parsedOptions.version) {
+    showVersion();
+    return;
+  }
+
+  const tuiOptions = tuiFlag ? parsedOptions : undefined;
   if (tuiOptions && tuiFlag) validateTuiOptions(tuiOptions, tuiFlag);
   let { cliPath, installRoot } = resolvePiInstallation();
 
-  const options = tuiOptions ?? parseCliArgs(argv);
+  const options = tuiOptions ?? parsedOptions;
   const loadedConfig = loadConfigWithSource();
   const config = loadedConfig.config;
   if (loadedConfig.source === "local") {
@@ -1154,18 +1167,11 @@ async function main(): Promise<void> {
       console.log(chalk.yellow(`Using local config ${loadedConfig.sourcePath}; the user config at ${userConfigPath} is ignored.`));
     }
   }
-  if (checkForPiUpdate(config, cliPath, installRoot)) {
+  const nonLaunchCommand = options.list || options.profiles || options["create-profile"] ||
+    options["edit-profile"] || options["delete-profile"] || options.protect || options.unprotect;
+  const updateCheckDisabled = process.env.PI_LAUNCH_NO_UPDATE_CHECK === "1";
+  if (!nonLaunchCommand && config.checkForUpdates && !updateCheckDisabled && checkForPiUpdate(config, cliPath, installRoot)) {
     ({ cliPath, installRoot } = resolvePiInstallation());
-  }
-
-  if (options.help) {
-    showHelp();
-    process.exit(0);
-  }
-
-  if (options.version) {
-    showVersion();
-    process.exit(0);
   }
 
   // Discover against the same agent directory and explicit trust choice Pi sees.

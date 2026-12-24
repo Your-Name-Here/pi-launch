@@ -144,7 +144,7 @@ Configuration is global by default: on Windows use `%APPDATA%\pi-launch\config.j
 
 ### Pi Version Checks and Updates
 
-At the start of every `pi-launch` command, the launcher compares `pi --version` with:
+Before launching Pi, the launcher can compare `pi --version` with:
 
 ```bash
 npm view @earendil-works/pi-coding-agent version
@@ -152,15 +152,16 @@ npm view @earendil-works/pi-coding-agent version
 
 When a newer version is available, it reports both versions and prints the corresponding release link, such as `https://github.com/earendil-works/pi/releases/tag/v1.10.0`.
 
-Automatic updates are disabled by default:
+`--help` and `--version` are local commands: they work without a Pi installation and never access the network. Other non-launch commands, including `--list` and profile management, also skip the npm lookup. Update checks are enabled for launches by default, but can be disabled for privacy or offline use:
 
 ```json
 {
+  "checkForUpdates": false,
   "autoUpdate": false
 }
 ```
 
-Set `autoUpdate` to `true` to allow pi-launch to run Pi's `pi update pi` self-update command. No update is performed when it is false.
+You can also set `PI_LAUNCH_NO_UPDATE_CHECK=1` for one invocation. The check only reads the public npm package version; no project files or prompts are sent. Set `autoUpdate` to `true` to allow pi-launch to run Pi's `pi update pi` self-update command. No update is performed when it is false.
 
 ### Protected Extensions
 
@@ -320,6 +321,7 @@ Tests cover:
 | Variable | Description |
 |----------|-------------|
 | `PI_LAUNCH_DEBUG=1` | Enable debug output |
+| `PI_LAUNCH_NO_UPDATE_CHECK=1` | Disable the Pi npm version check for one invocation |
 
 ## License
 

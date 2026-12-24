@@ -91,7 +91,7 @@ describe("loadConfigWithSource", () => {
     const loaded = withRedirectedAppData(layout.appData, () => loadConfigWithSource(layout.moduleDir));
     assert.strictEqual(loaded.source, "built-in");
     assert.strictEqual(loaded.sourcePath, undefined);
-    assert.deepStrictEqual(loaded.config, { autoUpdate: false, protectedExtensions: [], theme: "default", profiles: {} });
+    assert.deepStrictEqual(loaded.config, { checkForUpdates: true, autoUpdate: false, protectedExtensions: [], theme: "default", profiles: {} });
   });
 });
 

@@ -48,9 +48,11 @@ ${heading("Behavior")}
   and MCP configuration. Legacy profile MCP overrides are not applied. Pass Pi's
   ${option("--no-mcp")} to disable MCP for a run.
 
-  At startup, pi-launch compares the installed Pi version with npm. New versions are
-  reported with a changelog link. Set autoUpdate to true in config.json to enable Pi's
-  self-update command; it is false by default.
+  Before launching Pi, pi-launch can compare the installed Pi version with npm. New
+  versions are reported with a changelog link. Discovery commands such as --help,
+  --version, and --list do not contact npm. Set checkForUpdates to false in config.json
+  (or PI_LAUNCH_NO_UPDATE_CHECK=1) to disable the check. Set autoUpdate to true to
+  enable Pi's self-update command; it is false by default.
 
   ${option("--minimal")} loads only protected extensions. Remaining arguments are
   forwarded to Pi, including ${option("--continue")}, ${option("--resume")}, and ${option("--session")}.
@@ -70,7 +72,8 @@ ${heading("Examples")}
   ${command('pi-launch "analyze this code"')}              ${comment("# Select resources, then run")}
 
 ${heading("Environment")}
-  ${option("PI_LAUNCH_DEBUG")}=${value("1")}    Enable debug output
+  ${option("PI_LAUNCH_DEBUG")}=${value("1")}            Enable debug output
+  ${option("PI_LAUNCH_NO_UPDATE_CHECK")}=${value("1")}  Disable the Pi npm version check
 `);
 }
 

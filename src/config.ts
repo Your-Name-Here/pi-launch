@@ -35,6 +35,7 @@ export function loadConfigWithSource(moduleDir = dirname(fileURLToPath(import.me
       const config = JSON.parse(readFileSync(candidate.path, "utf8"));
       return {
         config: {
+          checkForUpdates: config.checkForUpdates !== false,
           autoUpdate: config.autoUpdate === true,
           protectedExtensions: Array.isArray(config.protectedExtensions) ? config.protectedExtensions : [],
           theme: typeof config.theme === "string" ? config.theme : "default",
@@ -48,7 +49,7 @@ export function loadConfigWithSource(moduleDir = dirname(fileURLToPath(import.me
     }
   }
 
-  return { config: { autoUpdate: false, protectedExtensions: [], theme: "default", profiles: {} }, source: "built-in" };
+  return { config: { checkForUpdates: true, autoUpdate: false, protectedExtensions: [], theme: "default", profiles: {} }, source: "built-in" };
 }
 
 export function loadConfig(moduleDir = dirname(fileURLToPath(import.meta.url))): LauncherConfig {

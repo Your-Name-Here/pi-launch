@@ -21,16 +21,29 @@ function run(args, options = {}) {
     env: { ...process.env, PI_LAUNCH_TEST_ROOT: root, PI_LAUNCH_CONFIG: configPath, ...(options.env ?? {}) },
   });
 }
+function runWithoutPi(args) {
+  return spawnSync(process.execPath, [cli, ...args], {
+    cwd: scratch,
+    encoding: "utf8",
+    timeout: 10000,
+    env: {
+      ...process.env,
+      HOME: scratch,
+      USERPROFILE: scratch,
+      APPDATA: join(scratch, "appdata"),
+      PI_LAUNCH_CONFIG: join(scratch, "missing-config.json"),
+    },
+  });
+}
 before(() => writeConfig());
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 test("help and version are available without Pi installed", () => {
-  const help = run(["--help"]);
-  assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /Launch Pi with selected extensions/);
-  const version = run(["--version"]);
-  assert.equal(version.status, 0, version.stderr);
-  assert.match(version.stdout, /pi-launch 0\.4\.0/);
+  for (const [flag, pattern] of [["--help", /Launch Pi with selected extensions/], ["--version", /pi-launch 0\.4\.0/]]) {
+    const result = runWithoutPi([flag]);
+    assert.equal(result.status, 0, `${flag}: ${result.stderr}`);
+    assert.match(result.stdout, pattern);
+  }
 });
 
 test("list uses fixture discovery", () => {
