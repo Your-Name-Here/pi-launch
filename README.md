@@ -11,7 +11,7 @@ Pi (verified against 1.11.0) does not expose a public API for session-scoped ext
 - **Resource Discovery**: Uses Pi's existing resource discovery mechanisms to find configured extensions, skills, and prompt templates
 - **Explicit Selection**: Select exactly which extensions to load using `--extension <identifier>` (repeatable)
 - **Independent Resource Selection**: Interactive selection filters extensions, skills, and prompt templates; resources that belong to a package whose extensions were all deselected are hidden and start disabled
-- **Default Interactive Behavior**: When no arguments are given, saved profiles appear as color-coded launch choices, with options to launch Pi with all extensions or open the custom resource builder
+- **Default Interactive Behavior**: When no arguments are given, saved profiles appear as color-coded launch choices, with options to launch Pi with all extensions or open the custom resource builder; profile and all-extension choices launch immediately, while launch options are available only in the custom builder
 - **In-session Switching**: Launcher-managed sessions load a companion extension; use `/extensions` to change active extensions and restart while resuming the same conversation
 - **Profiles**: Save and reuse named selections of extensions, skills, and prompt templates
 - **Protected Extensions**: Configure extensions that must always be loaded and cannot be deselected
@@ -138,6 +138,8 @@ For update checks, protected extensions, and in-session switching, see the [full
 ## Profiles and interactive sessions
 
 Profiles, Inquirer selection, the Blessed session builder, cancellation behavior, and Pi/MCP integration are covered in the [full guide](docs/guide.md).
+
+When the no-argument chooser is shown, selecting a saved profile or **All extensions** is an immediate launch and intentionally skips the custom launch-options prompts. Choose **Build a custom session** to configure session mode, in-memory sessions, session name, tool search, or codemode before launching. The same rule applies to the chooser's profile and all-extension paths; explicit `--profile` launches also remain direct.
 
 ## How It Works
 

@@ -88,6 +88,8 @@ Profiles use portable resource identifiers. Existing path-based profiles are mig
 
 Run `pi-launch --select` (or `pi-launch` with arguments) to open the Inquirer checkbox menus. With no arguments, pi-launch first offers saved profiles, a normal launch with all extensions, and a custom session.
 
+The no-argument chooser deliberately keeps the saved-profile and **All extensions** entries as immediate launches. Those entries do not present launch-option prompts and preserve the profile or Pi-default behavior selected. Choose **Build a custom session** to configure session mode, in-memory sessions, session name, tool search, or codemode. Explicit `--profile <name>` launches are also direct; use Pi's native flags when you need to override those options.
+
 ![pi-launch initial launch list](images/initial-launch-list.png)
 
 *Initial launch list shown when `--tui` is not passed.*
@@ -105,6 +107,7 @@ Run `pi-launch --select` (or `pi-launch` with arguments) to open the Inquirer ch
 - **Resource filters:** Skills and prompts have independent selectors; selecting none explicitly disables discovery for that type
 - **Package filtering:** Skills and prompt templates from a package whose extensions were all deselected are hidden and start disabled
 - **Compatibility:** Profiles without `skills` or `prompts` retain Pi's normal discovery
+- **Chooser behavior:** Saved-profile and **All extensions** choices from the no-argument chooser intentionally bypass launch options; only **Build a custom session** presents those prompts.
 
 Interactive selection requires a TTY and is not suitable for CI/CD pipelines.
 

@@ -44,6 +44,7 @@ function run(args, key, { restart = false, mcpDisabled = false, inquirerOptions 
     env: {
       ...process.env, PI_CODING_AGENT_DIR: root, TUI_TEST_ROOT: root, TUI_TEST_KEY: key ?? "",
       TUI_TEST_RESTART: restart ? "1" : "", TUI_TEST_MCP_DISABLED: mcpDisabled ? "1" : "",
+      TUI_TEST_LAUNCH_CHOICE: process.env.TUI_TEST_LAUNCH_CHOICE || "",
       TUI_TEST_INQUIRER_OPTIONS: inquirerOptions ? JSON.stringify(inquirerOptions) : "",
     },
     encoding: "utf8",
@@ -95,6 +96,31 @@ test("Blessed is opt-in and neither alias is parsed after --", () => {
     assert.equal(JSON.parse(result.stdout.match(/^Discovery: (.+)$/m)[1]).agentDir, child.agent);
     if (args[0] === "--tUi") assert.ok(child.args.includes("--tUi"));
     if (args[0] === "--") assert.deepEqual(child.args.slice(-args.length), args);
+  }
+});
+
+test("no-argument profile and all-extension choices intentionally bypass launch options", () => {
+  for (const choice of ["work", "__ALL__"]) {
+    const childEnv = { ...process.env, TUI_TEST_LAUNCH_CHOICE: choice };
+    const result = spawnSync(process.execPath, ["--import", pathToFileURL(resolve("test/fixtures/tui-preload.mjs")).href, resolve("dist/cli.js")], {
+      cwd: root,
+      env: { ...childEnv, PI_CODING_AGENT_DIR: root, TUI_TEST_ROOT: root },
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Inquirer profiles/);
+    assert.doesNotMatch(result.stdout, /Inquirer resources|Launch Options/);
+    const child = childResult(result.stdout);
+    if (choice === "work") {
+      assertNormalAgent(child);
+      assert.ok(!child.args.includes("--continue"));
+      assert.ok(!child.args.includes("--name"));
+      assert.ok(!child.args.includes("--tools"));
+    } else {
+      assert.deepEqual(child.args, []);
+      assert.doesNotMatch(result.stdout, /Starting Pi/);
+    }
   }
 });
 
